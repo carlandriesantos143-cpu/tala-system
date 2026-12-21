@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../../utils/supabase/client";
+import { useAuth } from "../../context/AuthContext";
+import { demoSandbox } from "../../services/demoSandbox";
 import { FileText, Phone, Bell, Activity } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 
@@ -11,10 +13,10 @@ const colorMap: Record<string, { bg: string; iconBg: string; text: string }> = {
 };
 
 const URGENCY_COLORS: Record<string, string> = {
-  "Non-Urgent": "#10b981",
-  "Semi-Urgent": "#f59e0b",
-  Urgent: "#f97316",
-  Emergency: "#ef4444",
+  "Non-Urgent": "#15803D",
+  "Semi-Urgent": "#D97706",
+  Urgent: "#EA580C",
+  Emergency: "#DC2626",
 };
 const URGENCY_ORDER = ["Non-Urgent", "Semi-Urgent", "Urgent", "Emergency"];
 
@@ -31,6 +33,7 @@ function timeAgo(iso: string) {
 }
 
 export function DashboardPage() {
+  const { isDemoMode } = useAuth();
   const [stats, setStats] = useState({ articles: 0, contacts: 0, alerts: 0, isLoading: true });
   const [triageData, setTriageData] = useState(() =>
     URGENCY_ORDER.map((u) => ({ name: u, value: 0, color: URGENCY_COLORS[u] })),
@@ -41,6 +44,39 @@ export function DashboardPage() {
   useEffect(() => {
     const fetchAll = async () => {
       try {
+        if (isDemoMode) {
+          const articles = demoSandbox.getArticles();
+          const contacts = demoSandbox.getContacts();
+          const alerts = demoSandbox.getAlerts();
+          const sessions = demoSandbox.getSessions();
+
+          setStats({
+            articles: articles.length,
+            contacts: contacts.length,
+            alerts: alerts.filter((a) => a.status === "Active").length,
+            isLoading: false,
+          });
+
+          const counts: Record<string, number> = { "Non-Urgent": 0, "Semi-Urgent": 0, Urgent: 0, Emergency: 0 };
+          const symptomMap: Record<string, number> = {};
+          sessions.forEach((s) => {
+            if (s.urgency_result && s.urgency_result in counts) counts[s.urgency_result]++;
+            (s.flagged_clusters ?? []).forEach((c) => { symptomMap[c] = (symptomMap[c] ?? 0) + 1; });
+          });
+          setTriageData(URGENCY_ORDER.map((u) => ({ name: u, value: counts[u], color: URGENCY_COLORS[u] })));
+          setSymptomData(
+            Object.entries(symptomMap).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count })),
+          );
+
+          const acts: ActivityItem[] = [
+            ...articles.slice(0, 3).map((a) => ({ action: "Article saved", detail: a.title, time: timeAgo(a.created_at), icon: FileText, ts: new Date(a.created_at).getTime() })),
+            ...alerts.slice(0, 3).map((a) => ({ action: "Alert posted", detail: a.title, time: timeAgo(a.created_at), icon: Bell, ts: new Date(a.created_at).getTime() })),
+          ];
+          acts.sort((a, b) => b.ts - a.ts);
+          setRecentActivity(acts.slice(0, 4));
+          return;
+        }
+
         const [articlesRes, contactsRes, alertsRes, sessionsRes, recentArticlesRes, recentAlertsRes] =
           await Promise.all([
             supabase.from("health_articles").select("*", { count: "exact", head: true }),
@@ -86,8 +122,8 @@ export function DashboardPage() {
       }
     };
 
-    fetchAll();
-  }, []);
+    void fetchAll();
+  }, [isDemoMode]);
 
   const dynamicSummaryCards = [
     { label: "Total Articles", value: stats.isLoading ? "…" : stats.articles, icon: FileText, color: "emerald", change: "Published + drafts" },
@@ -99,74 +135,71 @@ export function DashboardPage() {
   const hasTriageData = triageData.some((t) => t.value > 0);
 
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-gray-50/50">
-      {/* Summary Cards */}
-      <div className="grid grid-cols-4 gap-5">
+    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+      {/* Summary Strip (hairline divided, zero card soup) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         {dynamicSummaryCards.map((card) => {
           const Icon = card.icon;
-          const colors = colorMap[card.color];
           return (
-            <div key={card.label} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 hover:shadow-md transition-shadow">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-gray-500" style={{ fontSize: "0.8rem" }}>{card.label}</p>
-                  <p className="text-gray-900 mt-1" style={{ fontSize: "1.75rem" }}>{card.value}</p>
-                  <p className={`${colors.text} mt-1`} style={{ fontSize: "0.75rem" }}>{card.change}</p>
-                </div>
-                <div className={`${colors.iconBg} p-3 rounded-xl`}>
-                  <Icon className={`w-5 h-5 ${colors.text}`} />
-                </div>
+            <div key={card.label} className="p-5 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs text-[#64748B] font-medium">{card.label}</p>
+                <p className="text-2xl font-bold font-mono text-[#0F172A] mt-1">
+                  {card.value}
+                </p>
+                <p className="text-xs text-[#475569] mt-1">{card.change}</p>
               </div>
+              <Icon className="w-5 h-5 text-[#0F766E] shrink-0 mt-0.5" />
             </div>
           );
         })}
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-2 gap-5">
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <h3 className="text-gray-800 mb-4">Most Common Symptom Categories</h3>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white rounded-xl p-6 border border-[#E2E8F0]">
+          <h3 className="text-sm font-semibold text-[#0F172A] mb-4">Most Common Symptom Categories</h3>
           {symptomData.length === 0 ? (
-            <div className="h-[260px] flex items-center justify-center text-gray-400" style={{ fontSize: "0.85rem" }}>
-              Wala pang triage data
+            <div className="h-[260px] flex items-center justify-center text-[#64748B] text-sm">
+              No triage data recorded yet
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={symptomData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} stroke="#9ca3af" />
-                <YAxis tick={{ fontSize: 12 }} stroke="#9ca3af" allowDecimals={false} />
-                <Tooltip contentStyle={{ borderRadius: "12px", border: "1px solid #e5e7eb", boxShadow: "0 4px 12px rgba(0,0,0,0.05)" }} />
-                <Bar dataKey="count" fill="#10b981" radius={[6, 6, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: "#64748B" }} stroke="#CBD5E1" />
+                <YAxis tick={{ fontSize: 12, fill: "#64748B" }} stroke="#CBD5E1" allowDecimals={false} />
+                <Tooltip contentStyle={{ borderRadius: "8px", border: "1px solid #E2E8F0", boxShadow: "none" }} />
+                <Bar dataKey="count" fill="#0F766E" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
         </div>
 
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <h3 className="text-gray-800 mb-4">Triage Result Counts</h3>
+        <div className="bg-white rounded-xl p-6 border border-[#E2E8F0]">
+          <h3 className="text-sm font-semibold text-[#0F172A] mb-4">Triage Result Counts</h3>
           {!hasTriageData ? (
-            <div className="h-[260px] flex items-center justify-center text-gray-400" style={{ fontSize: "0.85rem" }}>
-              Wala pang triage data
+            <div className="h-[260px] flex items-center justify-center text-[#64748B] text-sm">
+              No triage data recorded yet
             </div>
           ) : (
             <div className="flex items-center">
               <ResponsiveContainer width="60%" height={260}>
                 <PieChart>
-                  <Pie data={triageData} cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={4} dataKey="value" nameKey="name" id="dashboard-pie">
+                  <Pie data={triageData} cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={3} dataKey="value" nameKey="name" id="dashboard-pie">
                     {triageData.map((entry, index) => (
                       <Cell key={`dashboard-cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip contentStyle={{ borderRadius: "12px", border: "1px solid #e5e7eb" }} />
+                  <Tooltip contentStyle={{ borderRadius: "8px", border: "1px solid #E2E8F0", boxShadow: "none" }} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="space-y-3">
                 {triageData.map((item) => (
                   <div key={item.name} className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
-                    <span className="text-gray-600" style={{ fontSize: "0.8rem" }}>{item.name}</span>
-                    <span className="text-gray-900 ml-1" style={{ fontSize: "0.8rem" }}>{item.value}</span>
+                    <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                    <span className="text-xs text-[#475569]">{item.name}</span>
+                    <span className="text-xs font-mono font-semibold text-[#0F172A] ml-1">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -176,24 +209,24 @@ export function DashboardPage() {
       </div>
 
       {/* Recent Activity */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <h3 className="text-gray-800 mb-4">Recent Activity</h3>
+      <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E2E8F0]">
+          <h3 className="text-sm font-semibold text-[#0F172A]">Recent Activity</h3>
+        </div>
         {recentActivity.length === 0 ? (
-          <p className="text-gray-400 py-6 text-center" style={{ fontSize: "0.85rem" }}>No recent activity yet.</p>
+          <p className="text-[#64748B] py-8 text-center text-sm">No recent activity yet.</p>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-[#E2E8F0]">
             {recentActivity.map((item, i) => {
               const Icon = item.icon;
               return (
-                <div key={i} className="flex items-center gap-4 p-3 rounded-xl hover:bg-gray-50 transition-colors">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0">
-                    <Icon className="w-4 h-4 text-emerald-600" />
+                <div key={i} className="flex items-center gap-4 px-6 py-3.5 hover:bg-[#F8FAFC] transition-colors">
+                  <Icon className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-[#0F172A]">{item.action}</p>
+                    <p className="text-xs text-[#64748B] truncate">{item.detail}</p>
                   </div>
-                  <div className="flex-1">
-                    <p className="text-gray-800" style={{ fontSize: "0.875rem" }}>{item.action}</p>
-                    <p className="text-gray-400" style={{ fontSize: "0.75rem" }}>{item.detail}</p>
-                  </div>
-                  <span className="text-gray-400" style={{ fontSize: "0.75rem" }}>{item.time}</span>
+                  <span className="text-xs font-mono text-[#64748B] shrink-0">{item.time}</span>
                 </div>
               );
             })}

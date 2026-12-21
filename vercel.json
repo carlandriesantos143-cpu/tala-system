@@ -3,6 +3,9 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/((?!assets/|sw\\.js$|workbox-|manifest\\.webmanifest$|pwa-|.*\\.(?:js|css|svg|png|ico|woff2|json|txt)$).*)",
+      "destination": "/index.html"
+    }
   ]
 }

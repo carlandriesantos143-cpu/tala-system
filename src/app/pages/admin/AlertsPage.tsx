@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { Plus, Search, Edit2, Trash2, X, Bell, AlertTriangle, AlertCircle, Info, Megaphone, Clock, MapPin, Loader2 } from "lucide-react";
 import { supabase } from "@/app/utils/supabase/client";
+import { useAuth } from "@/app/context/AuthContext";
+import { demoSandbox } from "@/app/services/demoSandbox";
+import { canDeleteContent } from "@/app/utils/permissions";
 import { toast } from "sonner";
 
 type Priority = "Critical" | "High" | "Medium" | "Low";
@@ -43,6 +46,8 @@ const statusColors: Record<AlertStatus, { bg: string; text: string; dot: string 
 };
 
 export function AlertsPage() {
+  const { user, role, isDemoMode } = useAuth();
+  const allowDelete = canDeleteContent(role);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -53,17 +58,22 @@ export function AlertsPage() {
   const [form, setForm] = useState<AlertForm>(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
-  // Kukunin ang totoong data sa database pagkabukas ng page
   useEffect(() => {
-    fetchAlerts();
-  }, []);
+    void fetchAlerts();
+  }, [isDemoMode]);
 
   const fetchAlerts = async () => {
     setLoading(true);
+    if (isDemoMode) {
+      setAlerts(demoSandbox.getAlerts());
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase
       .from("health_alerts")
       .select("*")
-      .order("date", { ascending: false }); // Latest alerts muna
+      .order("date", { ascending: false });
 
     if (!error && data) {
       setAlerts(data as Alert[]);
@@ -107,6 +117,23 @@ export function AlertsPage() {
     }
     setSaving(true);
 
+    if (isDemoMode && user) {
+      demoSandbox.saveAlert(form, editingId, {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      });
+      await fetchAlerts();
+      setShowModal(false);
+      toast.success(
+        editingId
+          ? "Alert updated in Demo Sandbox."
+          : "Alert published in Demo Sandbox.",
+      );
+      setSaving(false);
+      return;
+    }
+
     const { error } = editingId
       ? await supabase.from("health_alerts").update(form).eq("id", editingId)
       : await supabase.from("health_alerts").insert([form]);
@@ -123,6 +150,24 @@ export function AlertsPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!allowDelete || !user) {
+      toast.error("Only Super Admins can permanently delete alerts.");
+      setDeleteConfirm(null);
+      return;
+    }
+
+    if (isDemoMode) {
+      demoSandbox.deleteAlert(id, {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      });
+      await fetchAlerts();
+      toast.success("Alert deleted from Demo Sandbox.");
+      setDeleteConfirm(null);
+      return;
+    }
+
     const { error } = await supabase.from("health_alerts").delete().eq("id", id);
     if (error) {
       console.error("Error deleting alert:", error);
@@ -138,24 +183,22 @@ export function AlertsPage() {
   const criticalCount = alerts.filter((a) => a.priority === "Critical" && a.status === "Active").length;
 
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-gray-50/50">
-      {/* Stats Cards */}
-      <div className="grid grid-cols-4 gap-5">
+    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+      {/* Stats Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         {[
-          { label: "Total Alerts", value: alerts.length, icon: Bell, bg: "bg-blue-100", iconColor: "text-blue-600" },
-          { label: "Active Now", value: activeCount, icon: Megaphone, bg: "bg-emerald-100", iconColor: "text-emerald-600" },
-          { label: "Critical Priority", value: criticalCount, icon: AlertTriangle, bg: "bg-red-100", iconColor: "text-red-600" },
-          { label: "High Priority", value: alerts.filter((a) => a.priority === "High" && a.status === "Active").length, icon: AlertCircle, bg: "bg-orange-100", iconColor: "text-orange-600" },
+          { label: "Total Alerts", value: alerts.length, icon: Bell, iconColor: "text-[#0F766E]" },
+          { label: "Active Now", value: activeCount, icon: Megaphone, iconColor: "text-[#15803D]" },
+          { label: "Critical Priority", value: criticalCount, icon: AlertTriangle, iconColor: "text-[#DC2626]" },
+          { label: "High Priority", value: alerts.filter((a) => a.priority === "High" && a.status === "Active").length, icon: AlertCircle, iconColor: "text-[#D97706]" },
         ].map((s) => {
           const Icon = s.icon;
           return (
-            <div key={s.label} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
-              <div className="flex items-center gap-3">
-                <div className={`${s.bg} p-3 rounded-xl`}><Icon className={`w-5 h-5 ${s.iconColor}`} /></div>
-                <div>
-                  <p className="text-gray-500" style={{ fontSize: "0.8rem" }}>{s.label}</p>
-                  <p className="text-gray-900" style={{ fontSize: "1.5rem" }}>{s.value}</p>
-                </div>
+            <div key={s.label} className="p-4 flex items-center gap-3">
+              <Icon className={`w-5 h-5 shrink-0 ${s.iconColor}`} />
+              <div>
+                <p className="text-xs text-[#64748B]">{s.label}</p>
+                <p className="text-xl font-bold font-mono text-[#0F172A]">{s.value}</p>
               </div>
             </div>
           );
@@ -174,7 +217,7 @@ export function AlertsPage() {
             {["Critical", "High", "Medium", "Low"].map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
-        <button onClick={openAdd} className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer" style={{ fontSize: "0.875rem" }}>
+        <button type="button" onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium">
           <Plus className="w-4 h-4" /> Create Alert
         </button>
       </div>
@@ -215,14 +258,15 @@ export function AlertsPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <button onClick={() => openEdit(alert)} className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer" title="Edit Alert"><Edit2 className="w-4 h-4" /></button>
-                        {deleteConfirm === alert.id ? (
-                          <div className="flex items-center gap-1">
-                            <button onClick={() => handleDelete(alert.id)} className="px-2 py-1 bg-red-500 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Confirm</button>
-                            <button onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Cancel</button>
-                          </div>
-                        ) : (
-                          <button onClick={() => setDeleteConfirm(alert.id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Delete Alert"><Trash2 className="w-4 h-4" /></button>
-                        )}
+                        {allowDelete &&
+                          (deleteConfirm === alert.id ? (
+                            <div className="flex items-center gap-1">
+                              <button type="button" onClick={() => handleDelete(alert.id)} className="px-2 py-1 bg-red-600 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Confirm</button>
+                              <button type="button" onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Cancel</button>
+                            </div>
+                          ) : (
+                            <button type="button" onClick={() => setDeleteConfirm(alert.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Delete Alert (Super Admin)"><Trash2 className="w-4 h-4" /></button>
+                          ))}
                       </div>
                     </div>
                     <div className="flex items-center gap-6 pt-4 border-t border-gray-50">
@@ -241,7 +285,7 @@ export function AlertsPage() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50 p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-xl p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-xl p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-gray-800">{editingId ? "Edit Alert" : "Create New Alert"}</h3>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer" title="Close"><X className="w-5 h-5 text-gray-400" /></button>
@@ -282,7 +326,7 @@ export function AlertsPage() {
             </div>
             <div className="flex justify-end gap-3 mt-6">
               <button onClick={() => setShowModal(false)} className="px-5 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer" style={{ fontSize: "0.875rem" }}>Cancel</button>
-              <button disabled={saving} onClick={handleSave} className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer disabled:opacity-60" style={{ fontSize: "0.875rem" }}>
+              <button type="button" disabled={saving} onClick={handleSave} className="flex items-center gap-2 px-5 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium">
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {editingId ? "Save Changes" : "Publish Alert"}
               </button>

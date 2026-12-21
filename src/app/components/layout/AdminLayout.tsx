@@ -1,14 +1,59 @@
-import React, { useState } from "react";
-import { Activity } from "lucide-react"; 
+import { lazy, Suspense, useState } from "react";
+import { FlaskConical, ArrowLeftRight } from "lucide-react";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
-import { DashboardPage } from "../../pages/admin/DashboardPage";
-import { ArticlesPage } from "../../pages/admin/ArticlesPage";
-import { ContactsPage } from "../../pages/admin/ContactsPage";
-import { AlertsPage } from "../../pages/admin/AlertsPage";
-import { TriagePage } from "../../pages/admin/TriagePage";
-import { AnalyticsPage } from "../../pages/admin/AnalyticsPage";
-import { SettingsPage } from "../../pages/admin/SettingsPage";
+import { RouteSkeleton } from "../shared/RouteSkeleton";
+import { RoleGuard } from "../shared/RoleGuard";
+import { useAuth } from "../../context/AuthContext";
+import { getRoleLabel } from "../../utils/permissions";
+
+// Strictly code-split every admin page so heavy dependencies (e.g., Recharts)
+// and Super Admin modules only load on demand.
+const DashboardPage = lazy(() =>
+  import("../../pages/admin/DashboardPage").then((m) => ({
+    default: m.DashboardPage,
+  })),
+);
+const ArticlesPage = lazy(() =>
+  import("../../pages/admin/ArticlesPage").then((m) => ({
+    default: m.ArticlesPage,
+  })),
+);
+const ContactsPage = lazy(() =>
+  import("../../pages/admin/ContactsPage").then((m) => ({
+    default: m.ContactsPage,
+  })),
+);
+const AlertsPage = lazy(() =>
+  import("../../pages/admin/AlertsPage").then((m) => ({
+    default: m.AlertsPage,
+  })),
+);
+const TriagePage = lazy(() =>
+  import("../../pages/admin/TriagePage").then((m) => ({
+    default: m.TriagePage,
+  })),
+);
+const AnalyticsPage = lazy(() =>
+  import("../../pages/admin/AnalyticsPage").then((m) => ({
+    default: m.AnalyticsPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("../../pages/admin/SettingsPage").then((m) => ({
+    default: m.SettingsPage,
+  })),
+);
+const UsersPage = lazy(() =>
+  import("../../pages/admin/UsersPage").then((m) => ({
+    default: m.UsersPage,
+  })),
+);
+const AuditLogsPage = lazy(() =>
+  import("../../pages/admin/AuditLogsPage").then((m) => ({
+    default: m.AuditLogsPage,
+  })),
+);
 
 const pageTitles: Record<string, string> = {
   dashboard: "Dashboard",
@@ -17,14 +62,19 @@ const pageTitles: Record<string, string> = {
   alerts: "Alerts",
   triage: "Triage Protocol",
   analytics: "Analytics",
+  users: "Staff & Roles",
+  "audit-logs": "Audit Logs",
   settings: "Settings",
 };
 
 export function AdminLayout() {
   const [activePage, setActivePage] = useState("dashboard");
+  const { role, isDemoMode, enterDemoMode } = useAuth();
 
-  // 🚧 ADVANCEMENT BLOCKER🚧 — walang laman = walang naka-block (lahat ng page bukas na)
-  const pagesUnderConstruction: string[] = [];
+  const handleSwitchDemoRole = () => {
+    const nextRole = role === "super_admin" ? "health_staff" : "super_admin";
+    enterDemoMode(nextRole);
+  };
 
   const renderPage = () => {
     switch (activePage) {
@@ -40,6 +90,24 @@ export function AdminLayout() {
         return <TriagePage />;
       case "analytics":
         return <AnalyticsPage />;
+      case "users":
+        return (
+          <RoleGuard
+            allowedRoles={["super_admin"]}
+            onReturnToDashboard={() => setActivePage("dashboard")}
+          >
+            <UsersPage />
+          </RoleGuard>
+        );
+      case "audit-logs":
+        return (
+          <RoleGuard
+            allowedRoles={["super_admin"]}
+            onReturnToDashboard={() => setActivePage("dashboard")}
+          >
+            <AuditLogsPage />
+          </RoleGuard>
+        );
       case "settings":
         return <SettingsPage />;
       default:
@@ -48,31 +116,58 @@ export function AdminLayout() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden" style={{ fontFamily: "'Inter', sans-serif" }}>
+    <div className="flex h-full overflow-hidden">
       <Sidebar active={activePage} onNavigate={setActivePage} />
-      
+
       <div className="flex-1 flex flex-col overflow-hidden">
-        <Header title={pageTitles[activePage] || "TALA Admin"} onNavigate={setActivePage} />
-        
-        <main className="flex-1 overflow-hidden">
-          {/* Dito tinitignan kung kasali sa listahan ang pinindot na page */}
-          {pagesUnderConstruction.includes(activePage) ? (
-            /* 🚧 UNDER CONSTRUCTION SCREEN 🚧 */
-            <div className="flex flex-col items-center justify-center h-full bg-gray-50/50 space-y-5">
-              <div className="p-5 bg-emerald-100 rounded-full animate-pulse shadow-sm">
-                <Activity className="w-14 h-14 text-emerald-600" />
-              </div>
-              <div className="text-center">
-                <h1 className="text-4xl font-black text-gray-800 tracking-widest uppercase mb-2">Di pa tapos !!!</h1>
-                <p className="text-gray-500 font-medium" style={{ fontSize: "0.9rem" }}>
-                  This module is currently under construction.
-                </p>
-              </div>
+        {isDemoMode && (
+          <div
+            role="status"
+            className="bg-[#FFFBEB] border-b border-[#FDE68A] px-6 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0"
+          >
+            <div className="flex items-center gap-2 text-xs text-[#92400E]">
+              <FlaskConical
+                className="w-4 h-4 text-[#D97706] shrink-0"
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="font-semibold text-[#0F172A]">
+                  Demo Sandbox Mode
+                </strong>{" "}
+                · Signed in as{" "}
+                <strong className="font-semibold text-[#0F172A]">
+                  {getRoleLabel(role)}
+                </strong>
+                . Changes stay local and reset on reload.
+              </span>
             </div>
-          ) : (
-            /* 🚀 REAL SYSTEM CONTENT 🚀 */
-            renderPage()
-          )}
+            <button
+              type="button"
+              onClick={handleSwitchDemoRole}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white border border-[#FDE68A] hover:border-[#D97706] text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
+              Switch to {role === "super_admin" ? "Health Staff" : "Super Admin"}
+            </button>
+          </div>
+        )}
+
+        <Header
+          title={pageTitles[activePage] || "TALA Admin"}
+          onNavigate={setActivePage}
+        />
+
+        <main className="flex-1 overflow-hidden">
+          <Suspense
+            fallback={
+              <RouteSkeleton
+                variant="panel"
+                label={`Loading ${pageTitles[activePage] || "module"}...`}
+              />
+            }
+          >
+            {renderPage()}
+          </Suspense>
         </main>
       </div>
     </div>

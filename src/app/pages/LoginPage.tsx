@@ -9,19 +9,31 @@ import {
   LogIn,
   AlertCircle,
   Shield,
+  ShieldCheck,
+  UserCheck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import type { UserRole } from "../utils/permissions";
 import logo from "/StarIcon-green.svg";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, enterDemoMode, authNotice, clearAuthNotice } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const activeError = error || authNotice || "";
+
+  const handleDemoLogin = (demoRole: UserRole) => {
+    clearAuthNotice();
+    setError("");
+    enterDemoMode(demoRole);
+    navigate("/admin");
+  };
 
 const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,42 +74,36 @@ const handleSubmit = async (e: React.FormEvent) => {
   };
 
   return (
-    <div 
-      className="min-h-screen flex items-center justify-center p-6"
-      style={{
-        fontFamily: "'Inter', sans-serif",
-        background: `
-          radial-gradient(circle at 12% 10%, rgba(110, 231, 183, 0.26) 0%, rgba(110, 231, 183, 0) 22%),
-          radial-gradient(circle at 88% 18%, rgba(167, 243, 208, 0.16) 0%, rgba(167, 243, 208, 0) 18%),
-          radial-gradient(circle at 82% 82%, rgba(94, 234, 212, 0.24) 0%, rgba(94, 234, 212, 0) 24%),
-          radial-gradient(circle at 16% 70%, rgba(187, 247, 208, 0.18) 0%, rgba(187, 247, 208, 0) 16%),
-          linear-gradient(180deg, #ffffff 0%, #fbfefd 100%)
-        `,
-      }}
-    >
-      <div className="w-full max-w-md space-y-6 ">
-        {/* Login card */}
-        <div className="bg-white rounded-2xl shadow-xl shadow-emerald-900/5 border border-gray-100 overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8FAFC]">
+      <div className="w-full max-w-md space-y-6">
+        {/* Login panel */}
+        <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
           {/* Header */}
-          <div className="px-8 py-8 text-center"> 
-              <img src={logo} alt="" className="w-18 h-18 flex items-center justify-center mx-auto mb-4"/>
-            <h1 className="text-center justify-start text-emerald-700 text-3xl font-normal font-['Jomolhari'] leading-10 tracking-widest" >
-              TALA
+          <div className="px-8 pt-8 pb-6 text-center border-b border-[#E2E8F0]">
+            <img
+              src={logo}
+              alt="TALA emblem"
+              className="w-12 h-12 mx-auto mb-3"
+            />
+            <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+              TALA Staff Portal
             </h1>
-            <p className="text-black-100 mt-1.5" style={{ fontSize: "0.8rem" }}>
-              Admin <br />
-              Barangay Health Worker Login
+            <p className="text-sm text-[#475569] mt-1">
+              Community Health Staff Sign In
+            </p>
+            <p className="text-xs font-mono text-[#64748B] mt-2">
+              Community Health Station (Demo)
             </p>
           </div>
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="p-8 space-y-5">
             {/* Error message */}
-            {error && (
-              <div className="flex items-start gap-3 p-3.5 bg-red-50 border border-red-100 rounded-xl">
-                <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                <p className="text-red-600" style={{ fontSize: "0.8rem" }}>
-                  {error}
+            {activeError && (
+              <div className="flex items-start gap-3 p-3.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg">
+                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+                <p className="text-[#DC2626] text-xs leading-relaxed">
+                  {activeError}
                 </p>
               </div>
             )}
@@ -118,10 +124,10 @@ const handleSubmit = async (e: React.FormEvent) => {
                   onChange={(e) => {
                     setEmail(e.target.value);
                     setError("");
+                    clearAuthNotice();
                   }}
-                  placeholder="admin@bhw.gov.ph"
-                  className="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition-all"
-                  style={{ fontSize: "0.88rem" }}
+                  placeholder="staff@tala-health.demo"
+                  className="w-full pl-11 pr-4 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] transition-colors duration-150"
                   autoComplete="email"
                 />
               </div>
@@ -145,8 +151,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                     setError("");
                   }}
                   placeholder="Enter your password"
-                  className="w-full pl-11 pr-12 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition-all"
-                  style={{ fontSize: "0.88rem" }}
+                  className="w-full pl-11 pr-12 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] transition-colors duration-150"
                   autoComplete="current-password"
                 />
                 <button
@@ -167,8 +172,7 @@ const handleSubmit = async (e: React.FormEvent) => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2.5 py-3.5 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-lg shadow-emerald-600/20"
-              style={{ fontSize: "0.92rem" }}
+              className="w-full min-h-[48px] flex items-center justify-center gap-2.5 py-3 bg-[#0F766E] text-white rounded-lg font-semibold hover:bg-[#115E59] transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-sm"
             >
               {loading ? (
                 <>
@@ -182,22 +186,55 @@ const handleSubmit = async (e: React.FormEvent) => {
                 </>
               )}
             </button>
+
+            {/* 1-Click Recruiter / Portfolio Demo Sandbox */}
+            <div className="pt-4 border-t border-[#E2E8F0] space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-[#E2E8F0]" />
+                <span className="text-[11px] font-medium text-[#64748B]">
+                  Or explore RBAC sandbox
+                </span>
+                <div className="h-px flex-1 bg-[#E2E8F0]" />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleDemoLogin("health_staff")}
+                  className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                >
+                  <UserCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <span>Demo as Health Staff</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoLogin("super_admin")}
+                  className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <span>Demo as Super Admin</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#64748B] text-center leading-snug">
+                Opens an isolated local sandbox to test 3-tier RBAC without an
+                account. Changes never write to live Supabase and reset on
+                reload.
+              </p>
+            </div>
           </form>
         </div>
 
         {/* Footer */}
-        <div className="text-center space-y-2">
+        <div className="text-center space-y-1.5">
           <div className="flex items-center justify-center gap-2">
-            <Shield className="w-3.5 h-3.5 text-emerald-500" />
-            <span
-              className="text-emerald-600"
-              style={{ fontSize: "0.72rem", fontWeight: 500 }}
-            >
-              Secure login — Session stored locally
+            <Shield className="w-3.5 h-3.5 text-[#0F766E]" />
+            <span className="text-xs font-medium text-[#475569]">
+              Staff session stored locally on this device
             </span>
           </div>
-          <p className="text-gray-300" style={{ fontSize: "0.65rem" }}>
-            TALA v1.0.0 — Offline-ready PWA
+          <p className="text-[11px] font-mono text-[#64748B]">
+            Demo Environment. Not affiliated with any official LGU or DOH office.
           </p>
         </div>
       </div>

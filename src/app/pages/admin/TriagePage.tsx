@@ -1,5 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/app/utils/supabase/client";
+import { useAuth } from "@/app/context/AuthContext";
+import { demoSandbox } from "@/app/services/demoSandbox";
+import { canEditTriageConfig } from "@/app/utils/permissions";
 import { toast } from "sonner";
 import {
   ShieldCheck,
@@ -11,8 +14,12 @@ import {
   CheckCircle2,
   ShieldAlert,
   AlertTriangle,
+  Lock,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import type { TriageFlowData } from "../../triage/types";
+import { urgencyConfig } from "../../triage/types";
 import { validateTriageConfig } from "../../triage/validation";
 import { initialData } from "../../triage/initialData";
 import { StepDisclaimer } from "../../triage/steps/StepDisclaimer";
@@ -30,29 +37,41 @@ const steps = [
 ];
 
 export function TriagePage() {
+  const { user, role, isDemoMode } = useAuth();
+  const canEdit = canEditTriageConfig(role);
   const [activeStep, setActiveStep] = useState(1);
   const [data, setData] = useState<TriageFlowData>(initialData);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [expandedPreviewCluster, setExpandedPreviewCluster] = useState<number | null>(
+    initialData.symptomClusters[0]?.id ?? null,
+  );
 
-  // Kukunin natin ang saved data galing Supabase kapag nag-load ang page
-useEffect(() => {
+  useEffect(() => {
     const fetchConfig = async () => {
       try {
-        // Hahanapin na natin ngayon ang 'data' column
+        setIsLoading(true);
+        if (isDemoMode) {
+          const demoCfg = demoSandbox.getTriageConfig();
+          setData(demoCfg);
+          setExpandedPreviewCluster(demoCfg.symptomClusters[0]?.id ?? null);
+          return;
+        }
+
         const { data: configRow, error } = await supabase
           .from('triage_config')
           .select('data')
           .limit(1)
-          .maybeSingle(); // Para safe kahit walang laman ang table sa umpisa
+          .maybeSingle();
 
         if (error) {
-           throw error; 
-        } 
-        
+          throw error;
+        }
+
         if (configRow?.data) {
-          // Kung may naka-save na data, ilagay sa state
-          setData(configRow.data as TriageFlowData);
+          const loaded = configRow.data as TriageFlowData;
+          setData(loaded);
+          setExpandedPreviewCluster(loaded.symptomClusters[0]?.id ?? null);
         }
       } catch (err) {
         console.error("Error fetching triage config:", err);
@@ -61,25 +80,36 @@ useEffect(() => {
       }
     };
 
-    fetchConfig();
-  }, []);
+    void fetchConfig();
+  }, [isDemoMode]);
 
-  // Live validation ng buong config (errors bumabara sa save; warnings pinapayagan).
   const issues = useMemo(() => validateTriageConfig(data), [data]);
   const errors = issues.filter((i) => i.level === "error");
   const warnings = issues.filter((i) => i.level === "warning");
 
   const handleSave = async () => {
-    // SAFETY: huwag i-save ang sirang config na hihilahin ng mga residente.
+    if (!canEdit || !user) {
+      toast.error("Read-Only Preview: Super Admin approval is required to modify clinical triage rules.");
+      return;
+    }
     if (errors.length > 0) {
       toast.error(
-        `Ayusin muna ang ${errors.length} error bago mag-save (tingnan ang "Checks" sa sidebar).`,
+        `Fix ${errors.length} validation error${errors.length > 1 ? "s" : ""} before saving (see Checks in sidebar).`,
       );
       return;
     }
     setIsSaving(true);
     try {
-      // 1. I-check muna natin kung may existing row na sa database
+      if (isDemoMode) {
+        demoSandbox.saveTriageConfig(data, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        toast.success("Triage configuration saved in Demo Sandbox.");
+        return;
+      }
+
       const { data: existingRow } = await supabase
         .from('triage_config')
         .select('id')
@@ -87,7 +117,6 @@ useEffect(() => {
         .maybeSingle();
 
       if (existingRow) {
-        // 2. Kung may row na, i-UPDATE natin yung data column
         const { error } = await supabase
           .from('triage_config')
           .update({ data: data })
@@ -95,7 +124,6 @@ useEffect(() => {
           
         if (error) throw error;
       } else {
-        // 3. Kung wala pang row (first time), mag-INSERT tayo
         const { error } = await supabase
           .from('triage_config')
           .insert([{ data: data }]);
@@ -124,7 +152,222 @@ useEffect(() => {
   const totalBranches = totalQuestions * 2;
   const nextQuestionLinks = data.symptomClusters.reduce((s, c) => s + c.questions.reduce((qs, q) => qs + (q.yesBranch.target?.type === "question" ? 1 : 0) + (q.noBranch.target?.type === "question" ? 1 : 0), 0), 0);
 
+  const renderReadOnlyStep = () => {
+    switch (activeStep) {
+      case 1:
+        return (
+          <div className="max-w-3xl bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-3">
+            <h4 className="text-sm font-semibold text-[#0F172A]">
+              Opening Clinical Disclaimer
+            </h4>
+            <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-line">
+              {data.disclaimer || "No disclaimer configured."}
+            </p>
+          </div>
+        );
+      case 2:
+        return (
+          <div className="max-w-4xl grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                <h4 className="text-sm font-semibold text-[#0F172A]">
+                  Age Groups ({data.ageGroups.length})
+                </h4>
+              </div>
+              <div className="divide-y divide-[#E2E8F0]">
+                {data.ageGroups.map((ag) => (
+                  <div
+                    key={ag.id}
+                    className="px-5 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-[#0F172A]">
+                        {ag.label}
+                      </p>
+                      <p className="text-xs text-[#64748B]">{ag.rangeDesc}</p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded text-xs font-medium ${
+                        ag.enabled
+                          ? "bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]"
+                          : "bg-[#F8FAFC] text-[#64748B] border border-[#E2E8F0]"
+                      }`}
+                    >
+                      {ag.enabled ? "Enabled" : "Disabled"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                <h4 className="text-sm font-semibold text-[#0F172A]">
+                  User Types ({data.userTypes.length})
+                </h4>
+              </div>
+              <div className="divide-y divide-[#E2E8F0]">
+                {data.userTypes.map((ut) => (
+                  <div
+                    key={ut.id}
+                    className="px-5 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-[#0F172A]">
+                        {ut.label}
+                      </p>
+                      <p className="text-xs text-[#64748B]">{ut.description}</p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded text-xs font-medium shrink-0 ${
+                        ut.enabled
+                          ? "bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]"
+                          : "bg-[#F8FAFC] text-[#64748B] border border-[#E2E8F0]"
+                      }`}
+                    >
+                      {ut.enabled ? "Enabled" : "Disabled"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      case 3:
+        return (
+          <div className="max-w-4xl bg-white border border-[#E2E8F0] rounded-xl overflow-hidden divide-y divide-[#E2E8F0]">
+            {data.redFlags.map((rf) => (
+              <div key={rf.id} className="p-4 flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[#0F172A]">
+                    {rf.symptom}
+                  </p>
+                  <p className="text-xs text-[#475569] leading-relaxed">
+                    {rf.instruction}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-semibold shrink-0 ${
+                    rf.severity === "Critical"
+                      ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
+                      : "bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]"
+                  }`}
+                >
+                  {rf.severity}
+                </span>
+              </div>
+            ))}
+          </div>
+        );
+      case 4:
+        return (
+          <div className="max-w-4xl space-y-3">
+            {data.symptomClusters.map((cluster) => {
+              const isOpen = expandedPreviewCluster === cluster.id;
+              return (
+                <div
+                  key={cluster.id}
+                  className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedPreviewCluster(isOpen ? null : cluster.id)
+                    }
+                    className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-[#0F172A]">
+                        {cluster.name}
+                      </p>
+                      <p className="text-xs text-[#64748B] mt-0.5">
+                        {cluster.description} · {cluster.questions.length} question
+                        {cluster.questions.length === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    {isOpen ? (
+                      <ChevronDown className="w-4 h-4 text-[#64748B]" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                    )}
+                  </button>
+
+                  {isOpen && (
+                    <div className="border-t border-[#E2E8F0] divide-y divide-[#E2E8F0]">
+                      {cluster.questions.map((q) => (
+                        <div key={q.id} className="p-4 space-y-2.5 bg-[#F8FAFC]/50">
+                          <p className="text-sm font-medium text-[#0F172A]">
+                            <span className="font-mono text-xs text-[#64748B] mr-2">
+                              Q{q.id}
+                            </span>
+                            {q.question}
+                          </p>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                            <div className="p-3 rounded-lg bg-white border border-[#E2E8F0] space-y-1">
+                              <span className="font-semibold text-[#0F172A]">
+                                Yes: {q.yesBranch.label} ({q.yesBranch.urgency})
+                              </span>
+                              <p className="text-[#475569]">{q.yesBranch.action}</p>
+                            </div>
+                            <div className="p-3 rounded-lg bg-white border border-[#E2E8F0] space-y-1">
+                              <span className="font-semibold text-[#0F172A]">
+                                No: {q.noBranch.label} ({q.noBranch.urgency})
+                              </span>
+                              <p className="text-[#475569]">{q.noBranch.action}</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      case 5:
+        return (
+          <div className="max-w-4xl space-y-3">
+            {data.resultConfigs.map((rc) => {
+              const cfg = urgencyConfig[rc.urgency];
+              return (
+                <div
+                  key={rc.urgency}
+                  className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-[#0F172A]">
+                      {rc.title}
+                    </h4>
+                    <span
+                      className={`px-2.5 py-0.5 rounded text-xs font-semibold ${cfg.bg} ${cfg.text} border ${cfg.border}`}
+                    >
+                      {rc.urgency}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#475569]">{rc.description}</p>
+                  <div className="pt-2 border-t border-[#E2E8F0] grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <p className="font-semibold text-[#0F172A]">Recommended Action</p>
+                      <p className="text-[#475569] mt-0.5">{rc.defaultAction}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-[#0F172A]">Escalation Note</p>
+                      <p className="text-[#475569] mt-0.5">{rc.escalationNote}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
   const renderStep = () => {
+    if (!canEdit) return renderReadOnlyStep();
     switch (activeStep) {
       case 1:
         return (
@@ -170,23 +413,17 @@ useEffect(() => {
   };
 
   return (
-    <div className="flex h-full overflow-hidden bg-gray-50/50">
+    <div className="flex h-full overflow-hidden bg-[#F8FAFC]">
       {/* Step Sidebar */}
-      <div className="w-72 shrink-0 border-r border-gray-200 bg-white flex flex-col">
-        <div className="p-5 border-b border-gray-100">
+      <div className="w-72 shrink-0 border-r border-[#E2E8F0] bg-white flex flex-col">
+        <div className="p-5 border-b border-[#E2E8F0]">
           <div className="flex items-center gap-2.5 mb-1">
-            <Activity className="w-5 h-5 text-emerald-600" />
-            <h3
-              className="text-gray-800 font-semibold"
-              style={{ fontSize: "0.95rem" }}
-            >
+            <Activity className="w-5 h-5 text-[#0F766E]" />
+            <h3 className="text-[#0F172A] font-semibold text-sm">
               Triage Flow Editor
             </h3>
           </div>
-          <p
-            className="text-gray-400 mt-1"
-            style={{ fontSize: "0.75rem" }}
-          >
+          <p className="text-[#64748B] mt-1 text-xs">
             Configure each step of the triage process
           </p>
         </div>
@@ -352,8 +589,8 @@ useEffect(() => {
           </div>
 
           {issues.length === 0 ? (
-            <p className="text-emerald-700" style={{ fontSize: "0.7rem" }}>
-              Handa nang i-save — walang nakitang isyu.
+            <p className="text-[#15803D]" style={{ fontSize: "0.72rem" }}>
+              Ready to save. No validation issues found.
             </p>
           ) : (
             <div className="space-y-1.5 max-h-56 overflow-auto">
@@ -383,8 +620,8 @@ useEffect(() => {
             </div>
           )}
           {errors.length > 0 && (
-            <p className="text-red-600 mt-2" style={{ fontSize: "0.64rem" }}>
-              Hindi maisa-save hangga't may error.
+            <p className="text-[#DC2626] mt-2" style={{ fontSize: "0.68rem" }}>
+              Resolve all validation errors before saving.
             </p>
           )}
         </div>
@@ -392,6 +629,21 @@ useEffect(() => {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
+        {!canEdit && (
+          <div
+            role="status"
+            className="px-8 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center gap-2.5 shrink-0"
+          >
+            <Lock className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
+            <p className="text-xs text-[#92400E]">
+              <strong className="font-semibold text-[#0F172A]">
+                Read-Only Preview
+              </strong>{" "}
+              · Super Admin approval is required to modify clinical triage rules.
+            </p>
+          </div>
+        )}
+
         {/* Step Header */}
         <div className="px-8 py-5 bg-white border-b border-gray-100 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -432,27 +684,40 @@ useEffect(() => {
             
             {activeStep < 5 ? (
               <button
+                type="button"
                 onClick={() => setActiveStep(activeStep + 1)}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer"
-                style={{ fontSize: "0.85rem" }}
+                className="px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
               >
                 Next Step
               </button>
             ) : (
-              /* DITO LALABAS ANG SAVE BUTTON SA STEP 5 */
+              /* Save Configuration (Super Admin only) */
               <button
+                type="button"
                 onClick={handleSave}
-                disabled={isSaving || errors.length > 0}
-                title={errors.length > 0 ? "Ayusin muna ang mga error sa Checks" : undefined}
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                disabled={!canEdit || isSaving || errors.length > 0}
+                title={
+                  !canEdit
+                    ? "Super Admin approval is required to modify clinical triage rules"
+                    : errors.length > 0
+                      ? "Resolve validation errors before saving"
+                      : undefined
+                }
+                className="flex items-center gap-2 px-4 py-2 bg-[#0F766E] text-white rounded-xl hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ fontSize: "0.85rem" }}
               >
-                {isSaving ? (
+                {!canEdit ? (
+                  <Lock className="w-4 h-4" />
+                ) : isSaving ? (
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 ) : (
                   <CheckCircle2 className="w-4 h-4" />
                 )}
-                {isSaving ? "Saving..." : "Save Configuration"}
+                {!canEdit
+                  ? "Super Admin Only"
+                  : isSaving
+                    ? "Saving..."
+                    : "Save Configuration"}
               </button>
             )}
           </div>

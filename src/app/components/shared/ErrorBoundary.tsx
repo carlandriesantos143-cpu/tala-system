@@ -37,26 +37,23 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div
-          className="min-h-screen flex flex-col items-center justify-center bg-gray-50 p-6 text-center"
-          style={{ fontFamily: "'Inter', sans-serif" }}
-        >
-          <div className="w-16 h-16 bg-red-100 rounded-2xl flex items-center justify-center mb-4">
-            <AlertTriangle className="w-8 h-8 text-red-600" />
+        <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center">
+          <div className="w-14 h-14 bg-[#FEF2F2] border border-[#FECACA] rounded-xl flex items-center justify-center mb-4">
+            <AlertTriangle className="w-7 h-7 text-[#DC2626]" />
           </div>
-          <h1 className="text-gray-800 font-bold mb-2" style={{ fontSize: "1.15rem" }}>
-            May Nangyaring Mali
+          <h1 className="text-[#0F172A] font-bold text-lg mb-2">
+            Something went wrong
           </h1>
-          <p className="text-gray-500 mb-6 max-w-[320px]" style={{ fontSize: "0.85rem" }}>
-            Nagkaroon ng hindi inaasahang problema. Subukang i-reload ang app. Kung
-            magpatuloy ito, i-restart ang app o suriin ang iyong koneksyon.
+          <p className="text-[#475569] mb-6 max-w-xs text-sm leading-relaxed">
+            An unexpected error occurred. Reload the app to recover your offline
+            workspace.
           </p>
           <button
+            type="button"
             onClick={this.handleReload}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl font-medium transition-colors cursor-pointer"
-            style={{ fontSize: "0.9rem" }}
+            className="min-h-[48px] bg-[#0F766E] hover:bg-[#115E59] text-white px-6 py-2.5 rounded-lg text-sm font-semibold transition-colors duration-150 cursor-pointer"
           >
-            I-reload ang App
+            Reload App
           </button>
         </div>
       );

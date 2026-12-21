@@ -1,60 +1,79 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
 import { HomeScreen } from "../../pages/resident/HomeScreen";
 import { TriageFlow } from "../../pages/resident/TriageFlow";
 import { EmergencyScreen } from "../../pages/resident/EmergencyScreen";
 import { MobileArticles } from "../../pages/resident/MobileArticles";
 import { MobileContacts } from "../../pages/resident/MobileContacts";
-import { syncIfEligible } from "../../services/syncService";
+import { LanguageToggle } from "../shared/LanguageToggle";
+import {
+  LAST_SYNC_KEY,
+  SYNCED_EVENT,
+  syncIfEligible,
+} from "../../services/syncService";
+import { useOfflineStatus } from "../../hooks/useConnectivity";
+import { useLanguage } from "../../context/LanguageContext";
 import {
   Home,
   Activity,
   FileText,
-  Phone,
+  AlertTriangle,
   Wifi,
   WifiOff,
-  Sparkles,
+  Cross,
+  CloudOff,
 } from "lucide-react";
 
 type MobileScreen = "home" | "triage" | "articles" | "contacts" | "emergency";
 
-const CHARCOAL = "#1E293B";
-const EMERALD = "#10B981";
-
 export function MobileLayout() {
   const [screen, setScreen] = useState<MobileScreen>("home");
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [hasServerSync, setHasServerSync] = useState<boolean>(() =>
+    Boolean(localStorage.getItem(LAST_SYNC_KEY)),
+  );
+  const {
+    isOnline,
+    simulatedOffline,
+    pendingOutboxCount,
+    toggleSimulatedOffline,
+  } = useOfflineStatus();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
+  // Refresh local IndexedDB cache when the resident returns to the app.
   useEffect(() => {
-    const goOnline = () => setIsOnline(true);
-    const goOffline = () => setIsOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
-
-  // Sariwahin ang lokal na cache kapag bumalik ang user sa app (focus / naging visible).
-  // Ito ang nagpapa-"immediate" sa pakiramdam: kapag nag-edit ang admin, tapos babalik
-  // ang resident sa TALA, awtomatikong hihila ng bagong data. Naka-throttle na (8s) at
-  // sumusunod sa auto-sync preference + online status ang `syncIfEligible`.
-  useEffect(() => {
+    const onSynced = () => setHasServerSync(Boolean(localStorage.getItem(LAST_SYNC_KEY)));
     const refreshIfVisible = () => {
       if (document.visibilityState !== "visible") return;
       void syncIfEligible();
     };
+    window.addEventListener(SYNCED_EVENT, onSynced);
     window.addEventListener("focus", refreshIfVisible);
     document.addEventListener("visibilitychange", refreshIfVisible);
     return () => {
+      window.removeEventListener(SYNCED_EVENT, onSynced);
       window.removeEventListener("focus", refreshIfVisible);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
   }, []);
 
+  const handleToggleSimOffline = async () => {
+    const next = !simulatedOffline;
+    const result = await toggleSimulatedOffline(next);
+    if (next) {
+      toast.info(t.trustBar.simEnabledToast);
+    } else if (result.flushedCount > 0) {
+      toast.success(
+        `${t.trustBar.backOnlineSynced} (${result.flushedCount})`,
+      );
+    } else if (result.online) {
+      toast.success(t.trustBar.backOnlineReconnected);
+    }
+  };
+
   const goToEmergency = () => setScreen("emergency");
+  const goToContacts = () => setScreen("contacts");
 
   const renderScreen = () => {
     switch (screen) {
@@ -63,7 +82,7 @@ export function MobileLayout() {
           <HomeScreen
             onStartTriage={() => setScreen("triage")}
             onArticles={() => setScreen("articles")}
-            onContacts={() => setScreen("contacts")}
+            onContacts={goToContacts}
             onEmergency={goToEmergency}
             isOnline={isOnline}
           />
@@ -73,10 +92,16 @@ export function MobileLayout() {
           <TriageFlow
             onBack={() => setScreen("home")}
             onEmergency={goToEmergency}
+            onContacts={goToContacts}
           />
         );
       case "emergency":
-        return <EmergencyScreen onBack={() => setScreen("home")} />;
+        return (
+          <EmergencyScreen
+            onBack={() => setScreen("home")}
+            onContacts={goToContacts}
+          />
+        );
       case "articles":
         return <MobileArticles onBack={() => setScreen("home")} />;
       case "contacts":
@@ -86,199 +111,144 @@ export function MobileLayout() {
     }
   };
 
-  const showNav = screen !== "triage" && screen !== "emergency";
+  const showNav = screen !== "triage";
+
+  const trustStatusText = simulatedOffline
+    ? t.trustBar.simulatedUsingDexie
+    : !isOnline
+      ? t.trustBar.offlineUsingSaved
+      : hasServerSync
+        ? t.trustBar.syncedReady
+        : t.trustBar.usingBundled;
 
   return (
-    <div
-      className="h-full flex flex-col overflow-hidden relative"
-      style={{
-        fontFamily: "'Plus Jakarta Sans', sans-serif",
-        maxWidth: 480,
-        margin: "0 auto",
-        backgroundColor: "#F8FAFC",
-      }}
-    >
-      {/* Soft organic teal blobs in far corners only */}
-      <div
-        aria-hidden
-        className="absolute pointer-events-none"
-        style={{
-          top: -120,
-          left: -120,
-          width: 320,
-          height: 320,
-          borderRadius: "50%",
-          background:
-            "radial-gradient(circle, rgba(16,185,129,0.22) 0%, rgba(16,185,129,0) 70%)",
-          filter: "blur(20px)",
-        }}
-      />
-
-      {/* Status bar */}
-      <div
-        className="absolute top-0 left-0 right-0 z-30 px-6 py-4 flex items-center justify-between"
-        style={{
-          background: "rgba(255, 255, 255, 0.7)",
-          backdropFilter: "blur(40px) saturate(160%)",
-          WebkitBackdropFilter: "blur(40px) saturate(160%)",
-          borderBottomLeftRadius: 24,
-          borderBottomRightRadius: 24,
-          border: "1px solid rgba(226, 232, 240, 0.9)",
-          borderTop: "none",
-          boxShadow: "0 6px 24px rgba(15, 23, 42, 0.06)",
-        }}
-      >
+    <div className="h-full flex flex-col overflow-hidden relative max-w-[480px] mx-auto bg-white">
+      {/* Top Clinical Header */}
+      <header className="no-print shrink-0 z-30 px-3.5 py-2.5 bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-2">
         <button
+          type="button"
           onClick={() => navigate("/")}
-          className="flex items-center gap-2.5 cursor-pointer"
+          className="flex items-center gap-2 min-h-[44px] min-w-0 cursor-pointer text-left"
         >
-          <div
-            className="flex items-center justify-center"
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: 9,
-              background: EMERALD,
-              boxShadow: "0 4px 12px rgba(16,185,129,0.35)",
-            }}
-          >
-            <Sparkles className="w-4 h-4 text-white" strokeWidth={2.4} />
+          <div className="w-8 h-8 rounded-lg bg-[#0F766E] flex items-center justify-center shrink-0">
+            <Cross className="w-4 h-4 text-white" strokeWidth={2.4} />
           </div>
-          <div className="flex items-center gap-1.5">
-            <span
-              style={{
-                fontFamily: "'Plus Jakarta Sans', sans-serif",
-                fontWeight: 700,
-                fontSize: "1.05rem",
-                letterSpacing: "0.12em",
-                color: CHARCOAL,
-              }}
-            >
+          <div className="leading-tight min-w-0">
+            <span className="font-bold text-sm tracking-wide text-[#0F172A] block truncate">
               TALA
+            </span>
+            <span className="text-[11px] text-[#64748B] block truncate">
+              {t.common.communityDemoSub}
             </span>
           </div>
         </button>
 
-        <section
-          className="flex items-center gap-2 cursor-pointer px-3 py-1.5"
-          style={{
-            background: "rgba(255,255,255,0.8)",
-            border: "1px solid #E2E8F0",
-            borderRadius: 999,
-          }}
-        >
-          <span></span>
-          {isOnline ? (
-            <>
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: 999,
-                  background: EMERALD,
-                  boxShadow: "0 0 8px rgba(16,185,129,0.7)",
-                }}
-              />
-              <Wifi
-                className="w-3.5 h-3.5"
-                style={{ color: EMERALD }}
-                strokeWidth={2.4}
-              />
-              <span
-                style={{
-                  fontSize: "0.7rem",
-                  fontWeight: 600,
-                  color: CHARCOAL,
-                }}
-              >
-                Online
-              </span>
-            </>
-          ) : (
-            <>
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: 999,
-                  background: "#94A3B8",
-                }}
-              />
-              <WifiOff
-                className="w-3.5 h-3.5"
-                style={{ color: "#64748B" }}
-                strokeWidth={2.4}
-              />
-              <span
-                style={{
-                  fontSize: "0.7rem",
-                  fontWeight: 600,
-                  color: "#64748B",
-                }}
-              >
-                Offline
-              </span>
-            </>
+        <div className="flex items-center gap-2 shrink-0">
+          <LanguageToggle />
+          <div
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-mono ${
+              isOnline
+                ? "bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]"
+                : "bg-[#FFFBEB] border-[#FDE68A] text-[#D97706]"
+            }`}
+          >
+            {isOnline ? (
+              <>
+                <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden min-[390px]:inline">
+                  {t.common.online}
+                </span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden min-[390px]:inline">
+                  {simulatedOffline ? t.common.simOfflineShort : t.common.offline}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Calm Offline Trust & Interactive Recruiter Simulate-Offline Utility Strip */}
+      <div className="no-print shrink-0 px-3.5 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              isOnline ? "bg-[#15803D]" : "bg-[#D97706]"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="text-[11px] font-mono text-[#475569] truncate">
+            {trustStatusText}
+          </span>
+          {pendingOutboxCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] font-mono text-[10px] shrink-0">
+              {pendingOutboxCount} {t.trustBar.queuedSuffix}
+            </span>
           )}
-        </section>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={simulatedOffline}
+          onClick={() => void handleToggleSimOffline()}
+          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-md border text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
+            simulatedOffline
+              ? "bg-[#FFFBEB] border-[#D97706] text-[#92400E]"
+              : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#0F766E] hover:text-[#0F766E]"
+          }`}
+        >
+          <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">{t.trustBar.simulateOffline}</span>
+        </button>
       </div>
 
       {/* Screen content */}
-      <div className="flex-1 overflow-auto min-h-0" style={{ paddingTop: 72 }}>
+      <div className="flex-1 overflow-auto min-h-0 bg-white">
         {renderScreen()}
       </div>
 
-      {/* Bottom navigation */}
+      {/* 4-Tab Thumb-First Bottom Navigation (Home, Triage, Guides, Emergency) */}
       {showNav && (
         <nav
-          className="px-3 py-2.5 flex items-center justify-around shrink-0 z-30"
-          style={{
-            background: "rgba(255,255,255,0.7)",
-            backdropFilter: "blur(40px) saturate(160%)",
-            WebkitBackdropFilter: "blur(40px) saturate(160%)",
-            borderTop: "1px solid #E2E8F0",
-          }}
+          aria-label="Primary resident navigation"
+          className="no-print px-1.5 py-1 bg-white border-t border-[#E2E8F0] grid grid-cols-4 gap-1 shrink-0 z-30"
         >
           {[
-            { id: "home" as MobileScreen, label: "Home", icon: Home },
-            { id: "triage" as MobileScreen, label: "Triage", icon: Activity },
-            {
-              id: "articles" as MobileScreen,
-              label: "Articles",
-              icon: FileText,
-            },
-            { id: "contacts" as MobileScreen, label: "Contacts", icon: Phone },
+            { id: "home" as MobileScreen, label: t.nav.home, icon: Home, danger: false },
+            { id: "triage" as MobileScreen, label: t.nav.triage, icon: Activity, danger: false },
+            { id: "articles" as MobileScreen, label: t.nav.guides, icon: FileText, danger: false },
+            { id: "emergency" as MobileScreen, label: t.nav.emergency, icon: AlertTriangle, danger: true },
           ].map((tab) => {
             const Icon = tab.icon;
-            const isActive = screen === tab.id;
+            const isActive =
+              screen === tab.id ||
+              (tab.id === "emergency" && screen === "contacts");
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setScreen(tab.id)}
-                className="flex flex-col items-center gap-1 px-4 py-1.5 rounded-2xl transition-all cursor-pointer"
-                style={{
-                  background: isActive
-                    ? "rgba(16,185,129,0.10)"
-                    : "transparent",
-                  border: isActive
-                    ? "1px solid rgba(16,185,129,0.28)"
-                    : "1px solid transparent",
-                }}
+                aria-current={isActive ? "page" : undefined}
+                className={`min-h-[52px] flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-lg transition-colors duration-150 cursor-pointer ${
+                  isActive
+                    ? tab.danger
+                      ? "bg-[#FEF2F2] text-[#DC2626] font-semibold"
+                      : "bg-[#F8FAFC] text-[#0F766E] font-semibold"
+                    : tab.danger
+                      ? "text-[#DC2626]/80 hover:bg-[#FEF2F2]/60"
+                      : "text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                }`}
               >
                 <Icon
-                  className="w-5 h-5"
-                  style={{
-                    color: isActive ? EMERALD : "#94A3B8",
-                  }}
-                  strokeWidth={isActive ? 2.4 : 2}
+                  className="w-5 h-5 shrink-0"
+                  strokeWidth={isActive ? 2.25 : 1.9}
+                  aria-hidden="true"
                 />
-                <span
-                  style={{
-                    fontSize: "0.65rem",
-                    fontWeight: isActive ? 700 : 500,
-                    color: isActive ? EMERALD : "#64748B",
-                  }}
-                >
+                <span className="text-[11px] leading-tight truncate max-w-full">
                   {tab.label}
                 </span>
               </button>

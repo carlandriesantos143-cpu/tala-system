@@ -7,8 +7,17 @@ import {
   XCircle, Bell
 } from "lucide-react";
 
-import { db } from "../../services/localDB"; 
-import { fetchAndStore, LAST_SYNC_KEY, SYNCED_EVENT } from "../../services/syncService";
+import { db } from "../../services/localDB";
+import {
+  fetchAndStore,
+  flushPendingSessions,
+  LAST_SYNC_KEY,
+  SYNCED_EVENT,
+} from "../../services/syncService";
+import { useConnectivity } from "../../hooks/useConnectivity";
+import { useAuth } from "../../context/AuthContext";
+import { demoSandbox } from "../../services/demoSandbox";
+import { getRoleLabel } from "../../utils/permissions";
 
 interface AccountData {
   name: string;
@@ -26,7 +35,7 @@ interface SystemInfo {
 
 // ─── SUB-COMPONENTS ──────
 const Section = ({ children }: { children: React.ReactNode }) => (
-  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+  <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
     {children}
   </div>
 );
@@ -36,14 +45,14 @@ const SectionHeader = ({
 }: {
   icon: React.ElementType; title: string; description: string; action?: React.ReactNode;
 }) => (
-  <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+  <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E8F0]">
     <div className="flex items-center gap-3">
-      <div className="bg-emerald-100 p-2.5 rounded-xl">
-        <Icon className="w-4.5 h-4.5 text-emerald-600" />
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] p-2 rounded-lg">
+        <Icon className="w-4 h-4 text-[#0F766E]" />
       </div>
       <div>
-        <h4 className="text-gray-800 font-semibold" style={{ fontSize: "0.92rem" }}>{title}</h4>
-        <p className="text-gray-400 mt-0.5" style={{ fontSize: "0.72rem" }}>{description}</p>
+        <h4 className="text-[#0F172A] font-semibold text-sm">{title}</h4>
+        <p className="text-[#64748B] mt-0.5 text-xs">{description}</p>
       </div>
     </div>
     {action}
@@ -80,8 +89,15 @@ const InputField = ({
 );
 
 export function SettingsPage() {
+  const { user, role, isDemoMode } = useAuth();
+  const roleDisplay = getRoleLabel(role);
+
   // Account
-  const [account, setAccount] = useState<AccountData>({ name: "BHW Admin", email: "", role: "BHW Admin" });
+  const [account, setAccount] = useState<AccountData>({
+    name: user?.full_name || "Staff Member",
+    email: user?.email || "",
+    role: roleDisplay,
+  });
   const [editingAccount, setEditingAccount] = useState(false);
   const [accountDraft, setAccountDraft] = useState(account);
   const [isSavingAccount, setIsSavingAccount] = useState(false);
@@ -94,9 +110,13 @@ export function SettingsPage() {
   const [isSavingPassword, setIsSavingPassword] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
 
-  // System info
+  // System info (neutral demo defaults — never impersonate an official LGU)
   const [systemInfo, setSystemInfo] = useState<SystemInfo>({
-    barangay: "Barangay Malinta", city: "Valenzuela City", province: "Metro Manila", healthCenter: "Malinta Health Center", region: "NCR – National Capital Region",
+    barangay: "Demo Community",
+    city: "Not configured",
+    province: "Not configured",
+    healthCenter: "Community Health Station (Demo)",
+    region: "Demo Environment",
   });
   const [editingSystem, setEditingSystem] = useState(false);
   const [systemDraft, setSystemDraft] = useState(systemInfo);
@@ -107,19 +127,50 @@ export function SettingsPage() {
   const [userId, setUserId] = useState<string | null>(null);
 
   // Sync & Cache States
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const isOnline = useConnectivity();
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"idle" | "success" | "failed">("idle");
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
-  
+  const [storagePersisted, setStoragePersisted] = useState<"granted" | "best-effort" | "unsupported">("best-effort");
+  const [requestingPersist, setRequestingPersist] = useState(false);
+
   const [cacheStats, setCacheStats] = useState({
-    size: "0 MB", articles: 0, alerts: 0, contacts: 0, triage: 0
+    size: "0.00 MB",
+    quota: "Unknown",
+    articles: 0,
+    alerts: 0,
+    contacts: 0,
+    triage: 0,
+    pendingOutbox: 0,
   });
 
-  // ─── FETCH DATA FROM SUPABASE ON LOAD ───────────────────────
+  // ─── FETCH DATA ON LOAD (DEMO SANDBOX OR SUPABASE) ──────────
   useEffect(() => {
     const fetchSettings = async () => {
       try {
+        if (isDemoMode && user) {
+          setUserId(user.id);
+          const demoRow = demoSandbox.getStaff().find((s) => s.id === user.id);
+          const fetchedAccount: AccountData = {
+            name: demoRow?.full_name || user.full_name,
+            email: demoRow?.email || user.email,
+            role: getRoleLabel(user.role),
+          };
+          setAccount(fetchedAccount);
+          setAccountDraft(fetchedAccount);
+
+          const fetchedSystem: SystemInfo = {
+            barangay: demoRow?.barangay || "Demo Community",
+            city: demoRow?.city || "Not configured",
+            province: demoRow?.province || "Not configured",
+            healthCenter: demoRow?.health_center || "Community Health Station (Demo)",
+            region: demoRow?.region || "Demo Environment",
+          };
+          setSystemInfo(fetchedSystem);
+          setSystemDraft(fetchedSystem);
+          return;
+        }
+
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user) return;
 
@@ -136,13 +187,19 @@ export function SettingsPage() {
         
         if (data) {
           const fetchedAccount: AccountData = {
-            name: data.full_name || "BHW Admin", email: data.email || session.user.email || "", role: "BHW Admin",
+            name: data.full_name || session.user.email || "Staff Member",
+            email: data.email || session.user.email || "",
+            role: getRoleLabel(data.role ?? role),
           };
           setAccount(fetchedAccount);
           setAccountDraft(fetchedAccount);
 
           const fetchedSystem: SystemInfo = {
-            barangay: data.barangay || "Barangay Malinta", city: data.city || "Valenzuela City", province: data.province || "Metro Manila", healthCenter: data.health_center || "Malinta Health Center", region: data.region || "NCR – National Capital Region",
+            barangay: data.barangay || "Demo Community",
+            city: data.city || "Not configured",
+            province: data.province || "Not configured",
+            healthCenter: data.health_center || "Community Health Station (Demo)",
+            region: data.region || "Demo Environment",
           };
           setSystemInfo(fetchedSystem);
           setSystemDraft(fetchedSystem);
@@ -154,45 +211,77 @@ export function SettingsPage() {
       }
     };
 
-    fetchSettings();
-    loadCacheStats(); 
+    void fetchSettings();
+    void loadCacheStats();
     
     const savedTime = localStorage.getItem("tala_last_sync");
     if (savedTime) setLastSyncTime(new Date(savedTime));
-  }, []);
+  }, [isDemoMode, user?.id, role]);
 
-  // ─── LOAD REAL DEXIE CACHE STATS ─────────────────────────────
+  // ─── LOAD REAL DEXIE CACHE & STORAGE PERSISTENCE STATS ───────
   const loadCacheStats = async () => {
     try {
-      const articles = await db.articles.count();
-      const alerts = await db.alerts.count();
-      const contacts = await db.contacts.count();
-      const triage = await db.triageConfig.count();
+      const [articles, alerts, contacts, triage, pendingOutbox] = await Promise.all([
+        db.articles.count(),
+        db.alerts.count(),
+        db.contacts.count(),
+        db.triageConfig.count(),
+        db.pendingSessions.count(),
+      ]);
 
-      let sizeStr = "Unknown";
-      if (navigator.storage && navigator.storage.estimate) {
+      let sizeStr = "0.00 MB";
+      let quotaStr = "Unknown";
+      if (navigator.storage?.estimate) {
         const estimate = await navigator.storage.estimate();
-        if (estimate.usage) {
-          sizeStr = (estimate.usage / (1024 * 1024)).toFixed(2) + " MB";
+        if (typeof estimate.usage === "number") {
+          sizeStr = `${(estimate.usage / (1024 * 1024)).toFixed(2)} MB`;
+        }
+        if (typeof estimate.quota === "number") {
+          const quotaMb = estimate.quota / (1024 * 1024);
+          quotaStr =
+            quotaMb >= 1024
+              ? `${(quotaMb / 1024).toFixed(1)} GB`
+              : `${quotaMb.toFixed(0)} MB`;
         }
       }
 
-      setCacheStats({ size: sizeStr, articles, alerts, contacts, triage });
+      if (navigator.storage?.persisted) {
+        const granted = await navigator.storage.persisted();
+        setStoragePersisted(granted ? "granted" : "best-effort");
+      } else {
+        setStoragePersisted("unsupported");
+      }
+
+      setCacheStats({
+        size: sizeStr,
+        quota: quotaStr,
+        articles,
+        alerts,
+        contacts,
+        triage,
+        pendingOutbox,
+      });
     } catch (err) {
       console.error("Failed to load cache stats", err);
     }
   };
 
-  useEffect(() => {
-    const goOnline = () => setIsOnline(true);
-    const goOffline = () => setIsOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
+  const handleRequestPersistence = async () => {
+    if (!navigator.storage?.persist) return;
+    setRequestingPersist(true);
+    try {
+      const granted = await navigator.storage.persist();
+      setStoragePersisted(granted ? "granted" : "best-effort");
+      showToast(
+        granted
+          ? "Persistent storage granted by browser"
+          : "Browser kept best-effort storage (install PWA to improve persistence)",
+        granted ? "success" : "error",
+      );
+    } finally {
+      setRequestingPersist(false);
+    }
+  };
 
   // Manatiling live ang "Last synced" at cache stats kahit BACKGROUND/AUTO sync ang
   // nagpalit ng data (hal. focus/visibility o reconnect). Nakikinig sa `tala:synced`
@@ -225,10 +314,10 @@ export function SettingsPage() {
     setSyncStatus("idle");
 
     try {
-      // fetchAndStore nagre-report na ngayon kung TALAGANG nakaabot sa server.
-      // Hindi na ito nagtatapon ng error, kaya dito natin sinusuri ang boolean —
-      // kung hindi, tunay na "failed" ang ipapakita (dating hindi kailanman lumalabas).
-      const ok = await fetchAndStore();
+      const ok = await fetchAndStore({ forceCheck: true });
+      if (ok) {
+        await flushPendingSessions();
+      }
       await loadCacheStats();
 
       if (ok) {
@@ -239,9 +328,9 @@ export function SettingsPage() {
         showToast("Offline data synced successfully!");
       } else {
         setSyncStatus("failed");
-        showToast("Sync failed. Check your connection.", "error");
+        showToast("Sync failed. Server unreachable or offline.", "error");
       }
-    } catch (error) {
+    } catch {
       setSyncStatus("failed");
       showToast("Sync failed. Check your connection.", "error");
     } finally {
@@ -266,11 +355,25 @@ export function SettingsPage() {
     }
   };
 
-  // ─── SAVE ACCOUNT → SUPABASE ─────────────────────────────────
+  // ─── SAVE ACCOUNT (DEMO SANDBOX OR SUPABASE) ─────────────────
   const saveAccount = async () => {
     if (!userId) return;
     setIsSavingAccount(true);
     try {
+      if (isDemoMode && user) {
+        demoSandbox.updateStaff(
+          userId,
+          { full_name: accountDraft.name },
+          { id: user.id, email: user.email, role: user.role },
+          `UPDATE own profile name to "${accountDraft.name}" (Sandbox)`,
+        );
+        setAccount(accountDraft);
+        setEditingAccount(false);
+        window.dispatchEvent(new Event("profileUpdated"));
+        showToast("Account settings saved in Demo Sandbox");
+        return;
+      }
+
       const { error } = await supabase
         .from("bhw_users")
         .update({ full_name: accountDraft.name })
@@ -280,7 +383,6 @@ export function SettingsPage() {
 
       setAccount(accountDraft);
       setEditingAccount(false);
-      // Ipagbigay-alam sa Header na nag-update ang profile para mag-refresh ang pangalan.
       window.dispatchEvent(new Event("profileUpdated"));
       showToast("Account settings saved");
     } catch (err: any) {
@@ -292,6 +394,10 @@ export function SettingsPage() {
 
   // ─── SAVE PASSWORD → SUPABASE AUTH ───────────────────────────
   const savePassword = async () => {
+    if (isDemoMode) {
+      setPwError("Password changes are disabled in Demo Sandbox Mode.");
+      return;
+    }
     if (!pwForm.current || !pwForm.newPw || pwForm.newPw !== pwForm.confirm) return;
     if (pwForm.newPw.length < 8) {
       setPwError("New password must be at least 8 characters.");
@@ -332,11 +438,30 @@ export function SettingsPage() {
     }
   };
 
-  // ─── SAVE SYSTEM INFO → SUPABASE ─────────────────────────────
+  // ─── SAVE SYSTEM INFO (DEMO SANDBOX OR SUPABASE) ─────────────
   const saveSystem = async () => {
     if (!userId) return;
     setIsSavingSystem(true);
     try {
+      if (isDemoMode && user) {
+        demoSandbox.updateStaff(
+          userId,
+          {
+            barangay: systemDraft.barangay,
+            city: systemDraft.city,
+            province: systemDraft.province,
+            health_center: systemDraft.healthCenter,
+            region: systemDraft.region,
+          },
+          { id: user.id, email: user.email, role: user.role },
+          `UPDATE facility info to "${systemDraft.healthCenter}" (Sandbox)`,
+        );
+        setSystemInfo(systemDraft);
+        setEditingSystem(false);
+        showToast("System information updated in Demo Sandbox");
+        return;
+      }
+
       const { error } = await supabase
         .from("bhw_users")
         .update({
@@ -372,8 +497,9 @@ export function SettingsPage() {
   };
 
   const formatTimestamp = (date: Date | null) =>
-    date ? date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) +
-    " — " + date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "No record";
+    date
+      ? `${date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}`
+      : "No server sync recorded";
 
   const sideNavItems = [
     { id: "account", label: "Account", icon: User },
@@ -391,9 +517,9 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="flex h-full overflow-hidden bg-gray-50/50">
+    <div className="flex h-full overflow-hidden bg-[#F8FAFC]">
       {/* Settings sidebar nav */}
-      <div className="w-60 shrink-0 border-r border-gray-200 bg-white flex flex-col">
+      <div className="w-60 shrink-0 border-r border-[#E2E8F0] bg-white flex flex-col">
         <div className="p-5 border-b border-gray-100">
           <h3 className="text-gray-800 font-semibold" style={{ fontSize: "0.95rem" }}>Settings</h3>
           <p className="text-gray-400 mt-1" style={{ fontSize: "0.72rem" }}>Manage your system configuration</p>
@@ -488,11 +614,14 @@ export function SettingsPage() {
                   </div>
                   {!showPasswordForm && (
                     <button
+                      type="button"
+                      disabled={isDemoMode}
                       onClick={() => { setShowPasswordForm(true); setPwError(null); }}
-                      className="px-3.5 py-2 text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-xl transition-colors cursor-pointer"
+                      title={isDemoMode ? "Password changes are disabled in Demo Sandbox Mode" : undefined}
+                      className="px-3.5 py-2 text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{ fontSize: "0.8rem" }}
                     >
-                      Change Password
+                      {isDemoMode ? "Disabled in Demo" : "Change Password"}
                     </button>
                   )}
                 </div>
@@ -667,10 +796,10 @@ export function SettingsPage() {
                         <span className="text-gray-700 font-medium" style={{ fontSize: "0.85rem" }}>Manual Sync</span>
                       </div>
                       <button
+                        type="button"
                         onClick={handleSync}
                         disabled={syncing || !isOnline}
-                        className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                        style={{ fontSize: "0.78rem" }}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold"
                       >
                         <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
                         {syncing ? "Syncing..." : "Sync Now"}
@@ -699,30 +828,72 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Last synced detail */}
-                <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 mb-5 flex items-center gap-3">
-                  <div className="bg-blue-100 p-2 rounded-lg">
-                    <Clock className="w-4 h-4 text-blue-600" />
+                {/* Last synced & storage persistence readiness */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
+                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 flex items-center gap-3">
+                    <div className="bg-white border border-[#E2E8F0] p-2 rounded-lg shrink-0">
+                      <Clock className="w-4 h-4 text-[#0F766E]" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[#0F172A] font-semibold text-xs">
+                        Last synced: {getRelativeTime(lastSyncTime)}
+                      </p>
+                      <p className="text-[#64748B] font-mono text-[11px] mt-0.5 truncate">
+                        {formatTimestamp(lastSyncTime)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex-1">
-                    <p className="text-blue-800 font-medium" style={{ fontSize: "0.85rem" }}>
-                      Last synced: {getRelativeTime(lastSyncTime)}
-                    </p>
-                    <p className="text-blue-500 mt-0.5" style={{ fontSize: "0.68rem" }}>
-                      {formatTimestamp(lastSyncTime)}
-                    </p>
+
+                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="bg-white border border-[#E2E8F0] p-2 rounded-lg shrink-0">
+                        <HardDrive className="w-4 h-4 text-[#0F766E]" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[#0F172A] font-semibold text-xs">
+                          Storage Persistence:{" "}
+                          <span
+                            className={
+                              storagePersisted === "granted"
+                                ? "text-[#15803D]"
+                                : "text-[#D97706]"
+                            }
+                          >
+                            {storagePersisted === "granted"
+                              ? "Protected"
+                              : storagePersisted === "best-effort"
+                                ? "Best-effort"
+                                : "Unavailable"}
+                          </span>
+                        </p>
+                        <p className="text-[#64748B] font-mono text-[11px] mt-0.5 truncate">
+                          {cacheStats.size} used / {cacheStats.quota} quota
+                        </p>
+                      </div>
+                    </div>
+                    {storagePersisted === "best-effort" && (
+                      <button
+                        type="button"
+                        onClick={handleRequestPersistence}
+                        disabled={requestingPersist}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F766E] text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {requestingPersist ? "Checking..." : "Protect"}
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* REAL Cache stats grid */}
-                <p className="text-gray-500 font-medium mb-3" style={{ fontSize: "0.78rem" }}>Local Storage Usage</p>
-                <div className="grid grid-cols-5 gap-3">
+                <p className="text-gray-500 font-medium mb-3" style={{ fontSize: "0.78rem" }}>Local Storage & Outbox Readiness</p>
+                <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
                   {[
                     { label: "Cache Size", value: cacheStats.size, icon: HardDrive, iconBg: "bg-gray-100", iconColor: "text-gray-600" },
                     { label: "Articles", value: cacheStats.articles, icon: Database, iconBg: "bg-blue-100", iconColor: "text-blue-600" },
                     { label: "Alerts", value: cacheStats.alerts, icon: Bell, iconBg: "bg-red-100", iconColor: "text-red-600" },
                     { label: "Triage Config", value: cacheStats.triage, icon: Shield, iconBg: "bg-emerald-100", iconColor: "text-emerald-600" },
                     { label: "Contacts", value: cacheStats.contacts, icon: MapPin, iconBg: "bg-amber-100", iconColor: "text-amber-600" },
+                    { label: "Pending Outbox", value: cacheStats.pendingOutbox, icon: RefreshCw, iconBg: "bg-teal-100", iconColor: "text-teal-700" },
                   ].map((stat) => {
                     const SIcon = stat.icon;
                     return (
@@ -730,7 +901,7 @@ export function SettingsPage() {
                         <div className={`${stat.iconBg} p-1.5 rounded-lg w-fit mb-2`}>
                           <SIcon className={`w-3.5 h-3.5 ${stat.iconColor}`} />
                         </div>
-                        <p className="text-gray-800 font-bold" style={{ fontSize: "1rem" }}>{stat.value}</p>
+                        <p className="text-gray-800 font-bold font-mono" style={{ fontSize: "0.95rem" }}>{stat.value}</p>
                         <p className="text-gray-400 mt-0.5" style={{ fontSize: "0.68rem", whiteSpace: "nowrap" }}>{stat.label}</p>
                       </div>
                     );
@@ -786,15 +957,15 @@ export function SettingsPage() {
                   </div>
                   <div>
                     <h4 className="text-gray-800 font-bold" style={{ fontSize: "1.05rem" }}>TALA</h4>
-                    <p className="text-gray-400" style={{ fontSize: "0.78rem" }}>Triage and Localized health Assistance</p>
+                    <p className="text-gray-400" style={{ fontSize: "0.78rem" }}>Offline-First Community Health PWA</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-4 mb-5">
                   {[
-                    // { label: "Version", value: "1.0.0-beta" },
-                    // { label: "Build", value: "2026.04.17" },
-                    { label: "Environment", value: "Production" },
+                    { label: "Environment", value: "Demo Environment" },
+                    { label: "Privacy Model", value: "Zero Resident PII" },
+                    { label: "Offline Engine", value: "Dexie + Workbox" },
                   ].map((item) => (
                     <div key={item.label} className="bg-gray-50 rounded-xl p-3.5">
                       <p className="text-gray-400" style={{ fontSize: "0.68rem", fontWeight: 500 }}>{item.label}</p>
@@ -803,18 +974,18 @@ export function SettingsPage() {
                   ))}
                 </div>
 
-                <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4">
-                  <p className="text-emerald-800 leading-relaxed" style={{ fontSize: "0.8rem" }}>
-                    TALA is an offline-first health decision support system designed for Barangay Health Workers.
-                    It provides triage protocols, health articles, emergency contacts, and community alerts
-                    to support primary healthcare delivery at the grassroots level. TALA does not collect,
-                    store, or transmit any personally identifiable patient data.
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4">
+                  <p className="text-[#475569] leading-relaxed" style={{ fontSize: "0.8rem" }}>
+                    TALA is a reusable, offline-first civic-tech reference PWA for community
+                    health triage, public health guides, emergency hotlines, and local advisories.
+                    It is a demonstration template and is not an official government, LGU, or DOH
+                    medical portal. No personally identifiable patient data is collected or stored.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-6 mt-4 pt-4 border-t border-gray-100">
-                  <p className="text-gray-400" style={{ fontSize: "0.72rem" }}>Developed for DOH Community Health Programs</p>
-                  <p className="text-gray-400" style={{ fontSize: "0.72rem" }}>© 2026 TALA Health Systems</p>
+                <div className="flex items-center justify-between gap-6 mt-4 pt-4 border-t border-gray-100">
+                  <p className="text-gray-400 font-mono" style={{ fontSize: "0.72rem" }}>Civic-Tech Reference PWA (Demo Environment)</p>
+                  <p className="text-gray-400 font-mono" style={{ fontSize: "0.72rem" }}>Public Health Guidance Only</p>
                 </div>
               </div>
             </Section>
@@ -826,7 +997,7 @@ export function SettingsPage() {
       {/* ── Confirmation Modals ── */}
       {showClearConfirm && (
         <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowClearConfirm(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-sm p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3 mb-4">
               <div className="bg-amber-100 p-2.5 rounded-xl"><AlertTriangle className="w-5 h-5 text-amber-600" /></div>
               <div>

@@ -22,21 +22,17 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
-      // DITO TAYO NAG-MERGE: Ginamit natin ang totoong icon file mo
-      includeAssets: ['tala-logo.ico'], 
+      registerType: 'prompt',
+      injectRegister: null,
       manifest: {
-        name: 'TALA — Health Decision Support',
+        name: 'TALA: Offline-First Community Health PWA',
         short_name: 'TALA',
-        description: 'Triage and Localized health Assistance para sa Barangay Malinta',
-        theme_color: '#0D9488',
+        description: 'Offline-first community health guidance, symptom triage, and emergency hotlines (Demo Environment).',
+        theme_color: '#0F766E',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
         icons: [
-          // Green star icon (may white background + padding para maganda sa
-          // Android adaptive at iOS home screen).
           {
             src: '/pwa-192x192.png',
             sizes: '192x192',
@@ -56,34 +52,62 @@ export default defineConfig({
             src: '/screenshot-mobile.png',
             sizes: '804x683',
             type: 'image/png',
-            form_factor: 'narrow' // Ito yung para sa mobile warning
+            form_factor: 'narrow',
           },
           {
             src: '/screenshot-desktop.png',
             sizes: '852x522',
             type: 'image/png',
-            form_factor: 'wide' // Ito yung para sa desktop warning
-          }
-        ]
+            form_factor: 'wide',
+          },
+        ],
       },
       workbox: {
-        // Cache app shell (JS, CSS, HTML, at Icons)
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Precache core resident offline app shell only; exclude heavy manifest-only
+        // screenshots, .ico, and lazy-loaded admin/chart chunks so mobile residents
+        // never download Recharts or admin bundles during SW install.
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        globIgnores: [
+          '**/screenshot-*.png',
+          '**/*.ico',
+          '**/dev-dist/**',
+          '**/admin-charts-*.js',
+          '**/AdminLayout-*.js',
+          '**/DashboardPage-*.js',
+          '**/AnalyticsPage-*.js',
+          '**/ArticlesPage-*.js',
+          '**/AlertsPage-*.js',
+          '**/ContactsPage-*.js',
+          '**/TriagePage-*.js',
+          '**/SettingsPage-*.js',
+          '**/UsersPage-*.js',
+          '**/AuditLogsPage-*.js',
+          '**/LoginPage-*.js',
+        ],
         cleanupOutdatedCaches: true,
-        // ETO YUNG MAGANDANG DINAGDAG NI CLAUDE: Supabase API Backup Caching
         runtimeCaching: [
           {
-            // I-cache LANG ang public content endpoints (articles, alerts, contacts,
-            // triage config). Sinasadyang HINDI kasama ang bhw_users at iba pang
-            // authenticated/user-specific data para hindi matabi sa Cache Storage
-            // ng browser (mahalaga lalo na sa shared na device).
+            // Cache lazy admin chunks on demand only when staff open /login or /admin.
+            urlPattern: /\/assets\/(admin-charts|AdminLayout|DashboardPage|AnalyticsPage|ArticlesPage|AlertsPage|ContactsPage|TriagePage|SettingsPage|UsersPage|AuditLogsPage|LoginPage)-.+\.js$/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'tala-admin-chunks-cache',
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+            },
+          },
+          {
+            // Cache ONLY public resident content endpoints. Intentionally excludes
+            // bhw_users and authenticated admin tables to prevent shared-device leakage.
             urlPattern: /\/rest\/v1\/(health_articles|health_alerts|emergency_contacts|triage_config)/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'tala-public-content-cache',
               expiration: {
                 maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24, // 24 hours lang itatago
+                maxAgeSeconds: 60 * 60 * 24,
               },
             },
           },
@@ -91,10 +115,39 @@ export default defineConfig({
       },
 
       devOptions: {
-        enabled: true
-      }
+        enabled: true,
+      },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (
+            id.includes('recharts') ||
+            id.includes('victory-vendor') ||
+            id.includes('d3-')
+          ) {
+            return 'admin-charts';
+          }
+          if (id.includes('@supabase')) {
+            return 'vendor-supabase';
+          }
+          if (id.includes('dexie')) {
+            return 'vendor-dexie';
+          }
+          if (
+            id.includes('react-router') ||
+            id.includes('react-dom') ||
+            /[\\/]node_modules[\\/]react[\\/]/.test(id)
+          ) {
+            return 'vendor-react';
+          }
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

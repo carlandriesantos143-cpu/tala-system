@@ -50,29 +50,32 @@ export function InstallPrompt() {
   if (!showPrompt) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-[90] md:left-auto md:right-4 md:w-96 bg-white rounded-2xl shadow-2xl border border-emerald-100 p-4 flex items-start gap-4 transition-all duration-300">
-      <div className="bg-emerald-100 p-3 rounded-full text-emerald-600 flex-shrink-0">
-        <Download className="w-6 h-6" />
+    <div className="no-print fixed bottom-4 left-4 right-4 z-[90] md:left-auto md:right-4 md:w-96 bg-white rounded-xl shadow-sm border border-[#E2E8F0] p-4 flex items-start gap-3 transition-colors duration-150">
+      <div className="bg-[#F0FDFA] border border-[#CCFBF1] p-2.5 rounded-lg text-[#0F766E] shrink-0">
+        <Download className="w-5 h-5" />
       </div>
-      <div className="flex-1">
-        <h4 className="text-gray-800 font-bold text-sm">I-install ang TALA</h4>
-        <p className="text-gray-500 text-xs mt-1 mb-3">
-          Idagdag sa home screen ng phone mo para mas mabilis buksan at magamit offline.
+      <div className="flex-1 min-w-0">
+        <h4 className="text-[#0F172A] font-semibold text-sm">Install TALA</h4>
+        <p className="text-[#475569] text-xs mt-1 mb-3 leading-relaxed">
+          Add TALA to your home screen for instant offline access to triage and
+          emergency hotlines.
         </p>
         <button
+          type="button"
           onClick={handleInstallClick}
-          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+          className="w-full min-h-[44px] bg-[#0F766E] hover:bg-[#115E59] text-white px-3 py-2 rounded-lg text-xs font-semibold transition-colors duration-150 cursor-pointer"
         >
-          Install Now
+          Install App
         </button>
       </div>
       <button
+        type="button"
         onClick={() => setShowPrompt(false)}
         aria-label="Close install prompt"
         title="Close install prompt"
-        className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
+        className="min-w-[44px] min-h-[44px] -mr-2 -mt-1 flex items-center justify-center text-[#64748B] hover:text-[#0F172A] cursor-pointer"
       >
-        <X className="w-5 h-5" />
+        <X className="w-4 h-4" />
       </button>
     </div>
   );

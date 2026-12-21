@@ -16,12 +16,23 @@ import {
   Phone,
   RotateCcw,
   Home,
-  FileQuestion,
+  Copy,
+  Check,
+  Printer,
+  MapPin,
+  ShieldCheck,
 } from "lucide-react";
-
 import { useLiveQuery } from "dexie-react-hooks";
+import { toast } from "sonner";
 import { db } from "../../services/localDB";
-import { queueTriageSession } from "../../services/syncService";
+import {
+  getCachedConnectivity,
+  queueTriageSession,
+  selfRepair,
+} from "../../services/syncService";
+import { initialData } from "../../triage/initialData";
+import { MedicalDisclaimer } from "../../components/shared/MedicalDisclaimer";
+import { useLanguage } from "../../context/LanguageContext";
 import type {
   Urgency,
   ResultConfig,
@@ -36,19 +47,24 @@ import {
 import { walkCluster } from "../../triage/traversal";
 import { NATIONAL_EMERGENCY_NUMBER } from "../../constants/emergency";
 
-// SAFETY: maingat na fallback kapag walang naka-configure/nakikitang tanong para
-// sa napiling edad, o walang tugmang resulta. Pinapanatili ang urgency at
-// itinuturo ang residente sa BHW — kailanman hindi nagba-babae ng antas.
+type CareTier = "red" | "amber" | "green";
+
+function mapUrgencyToCareTier(urgency: Urgency): CareTier {
+  if (urgency === "Emergency") return "red";
+  if (urgency === "Urgent" || urgency === "Semi-Urgent") return "amber";
+  return "green";
+}
+
 function safeConsultResult(urgency: Urgency): ResultConfig {
   return {
     urgency,
-    title: `${urgency} — Kumonsulta sa inyong Barangay Health Worker`,
+    title: `${urgency}: Visit Community Health Station`,
     description:
-      "Hindi lubos na natugma ang assessment na ito sa naka-configure na protocol. Para sa kaligtasan, kumonsulta sa inyong BHW o pinakamalapit na health facility.",
+      "This screening did not match a specific protocol branch. For safety, consult a community health worker or clinic.",
     defaultAction:
-      "Dalhin ang pasyente sa Barangay Health Worker o pinakamalapit na health facility para sa maayos na pagsusuri.",
+      "Visit your local community health station or clinic for proper evaluation.",
     escalationNote:
-      "Kung malubha o lumalala ang sintomas, humingi kaagad ng emergency care.",
+      "If symptoms worsen rapidly or danger signs appear, call 911 immediately.",
     color: "amber",
   };
 }
@@ -56,88 +72,69 @@ function safeConsultResult(urgency: Urgency): ResultConfig {
 interface TriageFlowProps {
   onBack: () => void;
   onEmergency: () => void;
+  onContacts?: () => void;
 }
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
 const ageIcons = [Baby, Baby, User, User, User, Users, Users];
 
-const CHARCOAL = "#1E293B";
-const MUTED = "#64748B";
-const SUBTLE = "#94A3B8";
-const EMERALD = "#10B981";
-const EMERALD_DARK = "#059669";
-
-const glass: React.CSSProperties = {
-  background: "rgba(255, 255, 255, 0.70)",
-  backdropFilter: "blur(40px) saturate(160%)",
-  WebkitBackdropFilter: "blur(40px) saturate(160%)",
-  border: "1px solid #E2E8F0",
-  boxShadow: "0 6px 24px rgba(15, 23, 42, 0.06)",
-  borderRadius: 24,
-};
-
-const resultStyles: Record<
-  Urgency,
-  {
-    bg: string;
-    text: string;
-    border: string;
-    icon: typeof CircleAlert;
-    btnBg: string;
+async function copyTextWithFallback(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to legacy textarea copy
   }
-> = {
-  Emergency: {
-    bg: "bg-red-50",
-    text: "text-red-700",
-    border: "border-red-200",
-    icon: CircleAlert,
-    btnBg: "bg-red-600",
-  },
-  Urgent: {
-    bg: "bg-orange-50",
-    text: "text-orange-700",
-    border: "border-orange-200",
-    icon: AlertTriangle,
-    btnBg: "bg-orange-600",
-  },
-  "Semi-Urgent": {
-    bg: "bg-amber-50",
-    text: "text-amber-700",
-    border: "border-amber-200",
-    icon: AlertTriangle,
-    btnBg: "bg-amber-600",
-  },
-  "Non-Urgent": {
-    bg: "bg-emerald-50",
-    text: "text-emerald-700",
-    border: "border-emerald-200",
-    icon: CircleCheck,
-    btnBg: "bg-emerald-600",
-  },
-};
+  try {
+    const el = document.createElement("textarea");
+    el.value = text;
+    el.setAttribute("readonly", "");
+    el.style.position = "fixed";
+    el.style.opacity = "0";
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 export function TriageFlow({
   onBack,
-  onEmergency: _onEmergency,
+  onEmergency,
+  onContacts,
 }: TriageFlowProps) {
+  const { t } = useLanguage();
   const storedConfig = useLiveQuery(() => db.triageConfig.toArray());
   const isLoading = storedConfig === undefined;
 
-  let data: TriageFlowData | null = null;
+  let data: TriageFlowData = initialData;
   if (storedConfig && storedConfig.length > 0) {
     try {
       const rawData = storedConfig[0].data;
-      data = (typeof rawData === "string" ? JSON.parse(rawData) : rawData) as TriageFlowData;
+      const parsed = (
+        typeof rawData === "string" ? JSON.parse(rawData) : rawData
+      ) as TriageFlowData;
+      if (parsed && Array.isArray(parsed.ageGroups) && Array.isArray(parsed.symptomClusters)) {
+        data = parsed;
+      }
     } catch (err) {
-      // Kung sira/malformed ang naka-store na config, huwag mag-crash —
-      // babagsak na lang sa "Hindi Pa Available" na fallback screen sa baba.
-      console.error("[TALA] Failed to parse triage config:", err);
-      data = null;
+      console.error("[TALA] Failed to parse triage config, using bundled fallback:", err);
+      data = initialData;
     }
   }
 
-  // LAHAT NG HOOKS DAPAT NASA TAAS (Bago ang if-statements)
+  useEffect(() => {
+    if (storedConfig && storedConfig.length === 0) {
+      void selfRepair();
+    }
+  }, [storedConfig]);
+
   const [step, setStep] = useState<Step>(1);
   const [agreed, setAgreed] = useState(false);
   const [selectedAge, setSelectedAge] = useState<number | null>(null);
@@ -146,18 +143,15 @@ export function TriageFlow({
   const [activeCluster, setActiveCluster] = useState<number | null>(null);
   const [answers, setAnswers] = useState<Record<number, boolean>>({});
   const [finalResult, setFinalResult] = useState<ResultConfig | null>(null);
-
-  // Naka-log na ba ang session na ito (completed MAN o abandoned)? Iwas double-log.
-  const loggedRef = useRef(false);
-
-  // Exit-confirmation modal (para hindi mawala nang aksidente ang mga sagot).
+  const [completedAtIso, setCompletedAtIso] = useState<string>("");
+  const [wasLoggedOffline, setWasLoggedOffline] = useState<boolean>(false);
+  const [copied, setCopied] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
-  // AGE-AWARE: ibinabalik LAMANG ang mga cluster/tanong na naaangkop sa napiling
-  // edad. Iisang source of truth para sa tabs, tanong, completion gate,
-  // determineResult, at analytics logging — para laging magkatugma.
+  const loggedRef = useRef(false);
+
   const getVisibleClusters = useCallback((): SymptomCluster[] => {
-    return (data?.symptomClusters ?? [])
+    return (data.symptomClusters ?? [])
       .filter((c) => isVisibleForAge(c.ageGroupIds, selectedAge))
       .map((c) => ({
         ...c,
@@ -168,15 +162,8 @@ export function TriageFlow({
       .filter((c) => c.questions.length > 0);
   }, [data, selectedAge]);
 
-  // DECISION-TREE: nilalakad ang bawat kategorya ayon sa branch.target ng admin
-  // (hindi na flat na "max ng lahat ng sagot"). Ang outcome ng bawat kategorya ay
-  // ang terminal na urgency na naabot; ang final ay ang pinakamataas sa mga
-  // natapos na kategorya (may age escalation na naka-apply sa terminal).
   const determineResult = useCallback((): ResultConfig => {
     const visibleClusters = getVisibleClusters();
-
-    // SAFETY: kung walang applicable na tanong para sa edad na ito (posibleng
-    // maling config), HUWAG mag-return ng Non-Urgent (false reassurance).
     if (visibleClusters.length === 0) {
       return safeConsultResult("Semi-Urgent");
     }
@@ -193,30 +180,29 @@ export function TriageFlow({
       }
     }
 
-    // Walang natapos na kategorya (hindi dapat mangyari dahil sa completion gate).
     if (!anyTerminal) return safeConsultResult("Semi-Urgent");
 
-    const match = data?.resultConfigs?.find((r) => r.urgency === highestUrgency);
-    // SAFETY: kung walang config para sa level, huwag mag-default sa pinakamababa.
+    const match = data.resultConfigs?.find((r) => r.urgency === highestUrgency);
     return match ?? safeConsultResult(highestUrgency);
   }, [answers, data, selectedAge, getVisibleClusters]);
 
-  // Mag-log ng ANONYMOUS na session sa Supabase kapag tapos na ang triage.
-  // Fire-and-forget: hindi hinaharangan ang UI at tahimik lang kung mabigo (hal. offline).
-  // Walang PII — age group / user type / outcome / red flag count lang.
   const logTriageSession = useCallback(
-    (result: ResultConfig | null, completed: boolean = true) => {
-      const ageLabel = data?.ageGroups.find((a) => a.id === selectedAge)?.label ?? null;
-      const userTypeLabel = data?.userTypes.find((u) => u.id === selectedUserType)?.label ?? null;
-      // Mga kategoryang sinimulan ng residente (engaged), para sa analytics.
+    (result: ResultConfig | null, completed = true) => {
+      const nowIso = new Date().toISOString();
+      const offlineNow = !getCachedConnectivity();
+      const ageLabel =
+        data.ageGroups.find((a) => a.id === selectedAge)?.label ?? null;
+      const userTypeLabel =
+        data.userTypes.find((u) => u.id === selectedUserType)?.label ?? null;
       const flaggedClusters = getVisibleClusters()
         .filter((c) => walkCluster(c, answers, selectedAge).started)
         .map((c) => c.name);
 
-      // OFFLINE-DURABLE: i-queue muna sa Dexie (hindi mawawala kahit offline),
-      // awtomatikong ipapadala sa Supabase pagbalik ng internet. Ang is_offline
-      // at created_at ay kinukuha NGAYON (creation time) para tumpak ang analytics
-      // kahit na-flush lang ang row mamaya.
+      if (completed) {
+        setCompletedAtIso(nowIso);
+        setWasLoggedOffline(offlineNow);
+      }
+
       void queueTriageSession({
         urgency_result: result?.urgency ?? null,
         age_group: ageLabel,
@@ -224,22 +210,22 @@ export function TriageFlow({
         red_flag_count: checkedFlags.size,
         flagged_clusters: flaggedClusters,
         completed,
-        is_offline: !navigator.onLine,
-        created_at: new Date().toISOString(),
+        is_offline: offlineNow,
+        created_at: nowIso,
       });
       loggedRef.current = true;
     },
-    [data, answers, selectedAge, selectedUserType, checkedFlags, getVisibleClusters],
+    [
+      data,
+      answers,
+      selectedAge,
+      selectedUserType,
+      checkedFlags,
+      getVisibleClusters,
+    ],
   );
 
-  // ── ABANDONMENT TRACKING ────────────────────────────────────────
-  // Kung umalis ang residente sa triage nang HINDI naabot ang resulta, mag-log
-  // ng session na `completed: false` para tumpak ang "Abandoned" sa Analytics.
-  // Bawat labasan (back, TALA-home, pag-sara) ay nag-uunmount sa TriageFlow,
-  // kaya sa cleanup natin ito hinuhuli. Latest-ref pattern para laging sariwa
-  // ang halaga (iwas stale closure).
   const maybeLogAbandonment = () => {
-    // "Engaged" = nakalampas sa disclaimer at pumili ng edad — pero walang resulta.
     const engaged = step >= 2 && selectedAge !== null;
     if (engaged && !loggedRef.current) {
       logTriageSession(null, false);
@@ -261,10 +247,6 @@ export function TriageFlow({
     });
   };
 
-  // SAFETY: kailangang MAABOT ng residente ang isang terminal (dulo ng tree) sa
-  // kahit isang kategorya, AT bawat kategoryang SINIMULAN ay dapat may terminal
-  // na rin. Sa tree model, ang "terminal" ang tamang senyales na sapat na ang
-  // impormasyon — hindi na kailangang sagutin LAHAT ng tanong.
   const isStep4Complete = () => {
     const walks = getVisibleClusters().map((c) =>
       walkCluster(c, answers, selectedAge),
@@ -285,8 +267,6 @@ export function TriageFlow({
       case 3:
         return true;
       case 4:
-        // Kung walang applicable na tanong para sa edad, payagang makuha ang
-        // safe consult-BHW result (huwag i-trap ang residente).
         if (getVisibleClusters().length === 0) return true;
         return isStep4Complete();
       default:
@@ -297,16 +277,17 @@ export function TriageFlow({
   const handleNext = () => {
     if (step === 3 && checkedFlags.size > 0) {
       const emergencyResult =
-        data?.resultConfigs?.find((r) => r.urgency === "Emergency") ?? null;
+        data.resultConfigs?.find((r) => r.urgency === "Emergency") ??
+        safeConsultResult("Emergency");
       setFinalResult(emergencyResult);
-      logTriageSession(emergencyResult);
+      logTriageSession(emergencyResult, true);
       setStep(5);
       return;
     }
     if (step === 4) {
-      const result = determineResult() ?? null;
+      const result = determineResult();
       setFinalResult(result);
-      logTriageSession(result);
+      logTriageSession(result, true);
       setStep(5);
       return;
     }
@@ -330,117 +311,139 @@ export function TriageFlow({
     setActiveCluster(null);
     setAnswers({});
     setFinalResult(null);
-    // Bagong takbo — payagang mag-log muli (completed o abandoned).
+    setCompletedAtIso("");
+    setCopied(false);
     loggedRef.current = false;
   };
 
-  // Exit button: kung may progreso na (lampas sa disclaimer), magtanong muna;
-  // kung wala pang laman (nasa disclaimer pa lang), lumabas na agad — iwas
-  // hindi kailangang friction.
   const handleExitClick = () => {
-    if (step >= 2) setShowExitConfirm(true);
+    if (step >= 2 && step < 5) setShowExitConfirm(true);
     else onBack();
   };
 
-  // -----------------------------------------------------------------
-  // EARLY RETURNS (Dapat nasa HULI ng lahat ng hooks)
-  // -----------------------------------------------------------------
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-full bg-gray-50 p-6 text-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-emerald-600 mb-4"></div>
-        <p className="text-gray-500 text-sm">Naglo-load ng data...</p>
+      <div className="flex flex-col items-center justify-center h-full bg-white p-6 text-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-2 border-[#0F766E] border-t-transparent mb-3" />
+        <p className="text-[#64748B] text-sm">{t.common.loading}</p>
       </div>
     );
   }
 
-  if (!data) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full bg-gray-50 p-6 text-center">
-        <div className="w-20 h-20 bg-gray-200 rounded-full flex items-center justify-center mb-4">
-          <FileQuestion className="w-10 h-10 text-gray-500" />
-        </div>
-        <h2 className="text-xl font-bold text-gray-800 mb-2">
-          Hindi Pa Available
-        </h2>
-        <p className="text-gray-500 text-sm mb-6 max-w-[280px]">
-          Ang Health Triage ay kasalukuyang inaayos pa ng inyong Barangay Health
-          Center. Mangyaring sumubok muli mamaya.
-        </p>
-        <button
-          onClick={onBack}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl font-medium transition-colors cursor-pointer"
-        >
-          Bumalik sa Home
-        </button>
-      </div>
-    );
-  }
-
-  // -----------------------------------------------------------------
-  // NORMAL FLOW: Kung may data na ang Admin
-  // -----------------------------------------------------------------
   const enabledAgeGroups = data.ageGroups.filter((a) => a.enabled);
   const enabledUserTypes = data.userTypes.filter((u) => u.enabled);
-
-  // AGE-AWARE: mga cluster/tanong na naaangkop lang sa napiling edad.
   const visibleClusters = getVisibleClusters();
   const activeVisibleCluster = visibleClusters.find((c) => c.id === activeCluster);
-
-  // DECISION-TREE: paglalakad ng aktibong kategorya (path + kasalukuyang tanong).
   const activeWalk = activeVisibleCluster
     ? walkCluster(activeVisibleCluster, answers, selectedAge)
     : null;
 
-  // Reusable na question card (Yes/No + preview). Ginagamit sa path at current node.
-  const renderQuestionCard = (q: (typeof visibleClusters)[number]["questions"][number]) => {
+  const selectedAgeLabel = enabledAgeGroups.find(
+    (a) => a.id === selectedAge,
+  )?.label;
+  const selectedUserTypeLabel = enabledUserTypes.find(
+    (u) => u.id === selectedUserType,
+  )?.label;
+  const screenedClusterNames = visibleClusters
+    .filter((c) => walkCluster(c, answers, selectedAge).started)
+    .map((c) => c.name);
+  const flaggedRedFlagNames = (data.redFlags ?? [])
+    .filter((f) => checkedFlags.has(f.id))
+    .map((f) => f.symptom);
+
+  const formattedTimestamp = completedAtIso
+    ? new Date(completedAtIso).toLocaleString("en-PH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : new Date().toLocaleString("en-PH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+
+  const handleCopySummary = async () => {
+    if (!finalResult) return;
+    const summaryLines = [
+      "TALA Offline Triage Summary (Zero PII / RA 10173)",
+      `Timestamp: ${formattedTimestamp}`,
+      `Urgency Tier: ${finalResult.urgency}`,
+      `Age Bracket: ${selectedAgeLabel ?? t.triage.summary.none}`,
+      `Assessed By: ${selectedUserTypeLabel ?? t.triage.summary.none}`,
+      `Symptom Categories: ${screenedClusterNames.length ? screenedClusterNames.join(", ") : t.triage.summary.none}`,
+      `Red Flags Checked: ${flaggedRedFlagNames.length ? flaggedRedFlagNames.join("; ") : t.triage.summary.none}`,
+      `Recommended Action: ${finalResult.defaultAction}`,
+      "Note: General guidance only. Not a medical diagnosis. Contains zero personal identifiers.",
+    ].join("\n");
+
+    const ok = await copyTextWithFallback(summaryLines);
+    if (ok) {
+      setCopied(true);
+      toast.success(t.triage.summary.copiedToast);
+      setTimeout(() => setCopied(false), 2500);
+    } else {
+      toast.error(t.triage.summary.copyFailedToast);
+    }
+  };
+
+  const renderQuestionCard = (
+    q: (typeof visibleClusters)[number]["questions"][number],
+  ) => {
     const answer = answers[q.id];
+    const branchUrgency =
+      answer !== undefined
+        ? effectiveUrgency(answer ? q.yesBranch : q.noBranch, selectedAge)
+        : null;
+    const branchTier = branchUrgency
+      ? mapUrgencyToCareTier(branchUrgency)
+      : null;
+
     return (
-      <div key={q.id} className="bg-white rounded-2xl border border-gray-200 p-4">
-        <p className="text-gray-700 font-medium mb-3" style={{ fontSize: "0.85rem" }}>
+      <div
+        key={q.id}
+        className="bg-white rounded-lg border border-[#E2E8F0] p-4 space-y-3"
+      >
+        <p className="text-sm font-medium text-[#0F172A] leading-relaxed">
           {q.question}
         </p>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2.5">
           <button
+            type="button"
             onClick={() => setAnswers({ ...answers, [q.id]: true })}
-            className={`flex-1 py-2.5 rounded-xl border-2 transition-all cursor-pointer font-medium ${
+            className={`min-h-[48px] rounded-lg border text-sm font-semibold transition-colors duration-150 cursor-pointer ${
               answer === true
-                ? "border-red-400 bg-red-50 text-red-700"
-                : "border-gray-200 text-gray-500 hover:border-gray-300"
+                ? "border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]"
+                : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:border-[#94A3B8]"
             }`}
-            style={{ fontSize: "0.82rem" }}
           >
-            Yes
+            {t.triage.yes}
           </button>
           <button
+            type="button"
             onClick={() => setAnswers({ ...answers, [q.id]: false })}
-            className={`flex-1 py-2.5 rounded-xl border-2 transition-all cursor-pointer font-medium ${
+            className={`min-h-[48px] rounded-lg border text-sm font-semibold transition-colors duration-150 cursor-pointer ${
               answer === false
-                ? "border-emerald-400 bg-emerald-50 text-emerald-700"
-                : "border-gray-200 text-gray-500 hover:border-gray-300"
+                ? "border-[#0F766E] bg-[#F0FDF4] text-[#0F766E]"
+                : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:border-[#94A3B8]"
             }`}
-            style={{ fontSize: "0.82rem" }}
           >
-            No
+            {t.triage.no}
           </button>
         </div>
+
         {answer !== undefined && (
           <div
-            className={`mt-3 p-3 rounded-xl ${
-              answer ? "bg-red-50 border border-red-100" : "bg-emerald-50 border border-emerald-100"
+            className={`p-3 rounded-lg border text-xs leading-relaxed ${
+              branchTier === "red"
+                ? "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
+                : branchTier === "amber"
+                  ? "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+                  : "bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]"
             }`}
           >
-            <p
-              className={`font-semibold mb-0.5 ${answer ? "text-red-700" : "text-emerald-700"}`}
-              style={{ fontSize: "0.72rem" }}
-            >
-              {answer ? q.yesBranch.label : q.noBranch.label} (
-              {effectiveUrgency(answer ? q.yesBranch : q.noBranch, selectedAge)})
+            <p className="font-semibold">
+              {answer ? q.yesBranch.label : q.noBranch.label} ({branchUrgency})
             </p>
-            <p
-              className={answer ? "text-red-600" : "text-emerald-600"}
-              style={{ fontSize: "0.7rem" }}
-            >
+            <p className="mt-0.5">
               {answer ? q.yesBranch.action : q.noBranch.action}
             </p>
           </div>
@@ -449,220 +452,181 @@ export function TriageFlow({
     );
   };
 
-  // Informational lang — ipinapakita sa result screen para reference ng BHW.
-  // Hindi ito nakakaapekto sa pag-compute ng urgency (tingnan ang determineResult).
-  const selectedAgeLabel = enabledAgeGroups.find((a) => a.id === selectedAge)?.label;
-  const selectedUserTypeLabel = enabledUserTypes.find((u) => u.id === selectedUserType)?.label;
-
-  const stepLabels = [
-    "Disclaimer",
-    "Patient Info",
-    "Red Flags",
-    "Symptoms",
-    "Result",
-  ];
-
   return (
-    <div className="flex min-h-full flex-col bg-gray-50">
-      {/* Header */}
-      <div
-        className="px-4 py-3 flex items-center gap-3 shrink-0 mx-4 mt-4"
-        style={{ ...glass, borderRadius: 20 }}
-      >
-        <div className="mx-auto flex w-full max-w-[430px] items-center gap-3">
+    <div className="flex min-h-full flex-col bg-white">
+      {/* Compact Step Header (hidden on print) */}
+      <div className="no-print px-4 py-3 bg-white border-b border-[#E2E8F0] shrink-0">
+        <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={step === 5 ? onBack : handlePrev}
-            aria-label="Go back"
-            title="Go back"
-            className="p-2 -ml-1 rounded-xl cursor-pointer"
-            style={{
-              background: "rgba(255,255,255,0.6)",
-              border: "1px solid #E2E8F0",
-            }}
+            aria-label={t.common.back}
+            className="min-w-[48px] min-h-[48px] -ml-2 flex items-center justify-center rounded-lg text-[#0F172A] hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" style={{ color: CHARCOAL }} />
+            <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="flex-1">
-            <p
-              className="text-gray-800 font-semibold"
-              style={{ fontSize: "0.95rem" }}
-            >
-              Health Triage
+
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-[#0F172A] truncate">
+              {t.triage.headerTitle}
             </p>
-            <p className="text-gray-400" style={{ fontSize: "0.68rem" }}>
-              Step {step} of 5 — {stepLabels[step - 1]}
+            <p className="text-xs text-[#64748B] font-mono">
+              {t.triage.stepPrefix} {step} {t.triage.stepOf} ·{" "}
+              {t.triage.stepLabels[step - 1]}
             </p>
           </div>
+
+          {step < 5 && (
+            <button
+              type="button"
+              onClick={handleExitClick}
+              aria-label={t.common.exit}
+              className="min-w-[48px] min-h-[48px] -mr-2 flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
         </div>
-        <span
-          className="px-2.5 py-1 rounded-full"
-          style={{
-            background: "rgba(16,185,129,0.10)",
-            border: "1px solid rgba(16,185,129,0.28)",
-            color: EMERALD_DARK,
-            fontSize: "0.65rem",
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-          }}
-        >
-          {step}/5
-        </span>
+
+        {/* Clean hairline progress bar */}
         {step < 5 && (
-          <button
-            onClick={handleExitClick}
-            aria-label="Exit triage"
-            title="Exit triage"
-            className="p-2 -mr-1 rounded-xl cursor-pointer"
-            style={{ background: "rgba(255,255,255,0.6)", border: "1px solid #E2E8F0" }}
-          >
-            <X className="w-4 h-4" style={{ color: MUTED }} />
-          </button>
+          <div className="flex gap-1.5 mt-2.5" aria-hidden="true">
+            {[1, 2, 3, 4, 5].map((s) => (
+              <div
+                key={s}
+                className={`h-1 flex-1 rounded-full transition-colors duration-150 ${
+                  s <= step ? "bg-[#0F766E]" : "bg-[#E2E8F0]"
+                }`}
+              />
+            ))}
+          </div>
         )}
       </div>
 
-      {/* Exit confirmation — neutral copy, no confirmshaming */}
+      {/* Exit Confirmation Dialog */}
       {showExitConfirm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-6"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-5"
           onClick={() => setShowExitConfirm(false)}
         >
           <div
-            className="w-full max-w-[320px] rounded-2xl bg-white p-5 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="triage-exit-title"
+            className="w-full max-w-xs rounded-xl bg-white border border-[#E2E8F0] p-5 space-y-4 shadow-md"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-gray-800 font-semibold" style={{ fontSize: "0.95rem" }}>
-              Exit triage?
-            </h3>
-            <p className="text-gray-500 mt-1" style={{ fontSize: "0.8rem" }}>
-              Your answers will not be saved.
-            </p>
-            <div className="mt-4 flex gap-2.5">
-              <button
-                onClick={() => setShowExitConfirm(false)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 font-medium cursor-pointer"
-                style={{ fontSize: "0.82rem" }}
+            <div className="space-y-1">
+              <h3
+                id="triage-exit-title"
+                className="text-base font-semibold text-[#0F172A]"
               >
-                Continue
+                {t.triage.exitTitle}
+              </h3>
+              <p className="text-xs text-[#475569] leading-relaxed">
+                {t.triage.exitBody}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className="min-h-[48px] rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-sm font-medium cursor-pointer"
+              >
+                {t.common.continueLabel}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setShowExitConfirm(false);
                   onBack();
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-medium cursor-pointer"
-                style={{ fontSize: "0.82rem" }}
+                className="min-h-[48px] rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold cursor-pointer"
               >
-                Exit
+                {t.common.exit}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Step progress */}
-      {step < 5 && (
-        <div className="mx-auto flex w-full max-w-[430px] gap-1.5 px-5 pb-2 pt-4">
-          {[1, 2, 3, 4, 5].map((s) => (
-            <div
-              key={s}
-              className={`h-1.5 flex-1 rounded-full transition-all ${
-                s <= step ? "bg-emerald-500" : "bg-gray-200"
-              }`}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Content */}
-      <div className="mx-auto flex-1 w-full max-w-[430px] overflow-auto px-5 py-4">
-        {/* STEP 1 — Disclaimer */}
+      {/* Main Step Canvas */}
+      <div className="print-clean flex-1 w-full px-4 py-5 space-y-5 overflow-auto">
+        {/* STEP 1: Disclaimer */}
         {step === 1 && (
-          <div className="space-y-5">
-            <div className="text-center">
-              <div className="w-16 h-16 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                <ShieldAlert className="w-8 h-8 text-emerald-600" />
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5 text-[#0F766E]" />
               </div>
-              <h2
-                className="text-gray-800"
-                style={{ fontSize: "1.15rem", fontWeight: 700 }}
-              >
-                Important Disclaimer
-              </h2>
+              <div>
+                <h2 className="text-lg font-bold text-[#0F172A]">
+                  {t.triage.disclaimerHeading}
+                </h2>
+              </div>
             </div>
 
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
-              <p
-                className="text-amber-800 leading-relaxed whitespace-pre-line"
-                style={{ fontSize: "0.82rem" }}
-              >
-                {data.disclaimer || "Walang disclaimer na nailagay ang admin."}
+            <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-4">
+              <p className="text-xs text-[#92400E] leading-relaxed whitespace-pre-line">
+                {data.disclaimer}
               </p>
             </div>
 
-            <div className="bg-gray-50 rounded-2xl p-4 space-y-2.5">
-              {[
-                "This is NOT a medical diagnosis",
-                "Always seek professional help for serious symptoms",
-                "Call emergency services for life-threatening conditions",
-              ].map((item) => (
-                <div key={item} className="flex items-start gap-2.5">
-                  <CircleAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <p className="text-gray-600" style={{ fontSize: "0.8rem" }}>
+            <ul className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+              {t.triage.disclaimerBullets.map((item) => (
+                <li key={item} className="py-3 flex items-start gap-2.5">
+                  <CircleAlert
+                    className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs text-[#475569] leading-relaxed">
                     {item}
-                  </p>
-                </div>
+                  </span>
+                </li>
               ))}
-            </div>
+            </ul>
 
             <button
+              type="button"
               onClick={() => setAgreed(!agreed)}
-              className={`w-full flex items-center gap-3 p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+              aria-pressed={agreed}
+              className={`w-full min-h-[56px] flex items-center gap-3 px-4 py-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                 agreed
-                  ? "border-emerald-500 bg-emerald-50"
-                  : "border-gray-200 bg-white"
+                  ? "border-[#0F766E] bg-[#F0FDF4] text-[#0F172A]"
+                  : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#94A3B8]"
               }`}
             >
               <div
-                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                  agreed ? "bg-emerald-500" : "bg-gray-200"
+                className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${
+                  agreed
+                    ? "bg-[#0F766E] border-[#0F766E]"
+                    : "bg-white border-[#CBD5E1]"
                 }`}
               >
                 {agreed && <CheckCircle2 className="w-4 h-4 text-white" />}
               </div>
-              <span
-                className={`${
-                  agreed ? "text-emerald-700" : "text-gray-600"
-                } text-left`}
-                style={{ fontSize: "0.82rem" }}
-              >
-                I understand this is a guidance tool, not a medical diagnosis
+              <span className="text-sm font-medium leading-snug">
+                {t.triage.disclaimerAgree}
               </span>
             </button>
           </div>
         )}
 
-        {/* STEP 2 — Patient Context */}
+        {/* STEP 2: Patient Context */}
         {step === 2 && (
           <div className="space-y-5">
             <div>
-              <h2
-                className="text-gray-800 mb-1"
-                style={{ fontSize: "1.1rem", fontWeight: 700 }}
-              >
-                Patient Information
+              <h2 className="text-lg font-bold text-[#0F172A]">
+                {t.triage.patientInfoHeading}
               </h2>
-              <p className="text-gray-400" style={{ fontSize: "0.78rem" }}>
-                Select age group and who is using the tool
+              <p className="text-xs text-[#64748B] mt-0.5">
+                {t.triage.patientInfoSub}
               </p>
             </div>
 
-            {/* Age groups */}
-            <div>
-              <p
-                className="text-gray-600 font-semibold mb-3"
-                style={{ fontSize: "0.82rem" }}
-              >
-                Age Group
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-[#0F172A]">
+                {t.triage.ageGroupLabel}
               </p>
               <div className="grid grid-cols-2 gap-2.5">
                 {enabledAgeGroups.length > 0 ? (
@@ -672,37 +636,26 @@ export function TriageFlow({
                     return (
                       <button
                         key={ag.id}
+                        type="button"
                         onClick={() => setSelectedAge(ag.id)}
-                        className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                        aria-pressed={active}
+                        className={`min-h-[56px] flex items-center gap-2.5 p-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                           active
-                            ? "border-emerald-500 bg-emerald-50"
-                            : "border-gray-200 bg-white hover:border-gray-300"
+                            ? "border-[#0F766E] bg-[#F0FDF4] text-[#0F766E]"
+                            : "border-[#E2E8F0] bg-white text-[#0F172A] hover:border-[#94A3B8]"
                         }`}
                       >
-                        <div
-                          className={`p-2 rounded-xl ${
-                            active ? "bg-emerald-200" : "bg-gray-100"
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            active ? "text-[#0F766E]" : "text-[#64748B]"
                           }`}
-                        >
-                          <Icon
-                            className={`w-4 h-4 ${
-                              active ? "text-emerald-700" : "text-gray-500"
-                            }`}
-                          />
-                        </div>
-                        <div className="text-left">
-                          <p
-                            className={`font-medium ${
-                              active ? "text-emerald-700" : "text-gray-700"
-                            }`}
-                            style={{ fontSize: "0.8rem" }}
-                          >
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate">
                             {ag.label}
                           </p>
-                          <p
-                            className="text-gray-400"
-                            style={{ fontSize: "0.65rem" }}
-                          >
+                          <p className="text-[11px] text-[#64748B] truncate">
                             {ag.rangeDesc}
                           </p>
                         </div>
@@ -710,20 +663,14 @@ export function TriageFlow({
                     );
                   })
                 ) : (
-                  <p className="text-gray-400 text-sm">
-                    Walang age groups na na-set.
-                  </p>
+                  <p className="text-xs text-[#64748B]">{t.triage.noAgeGroups}</p>
                 )}
               </div>
             </div>
 
-            {/* User type */}
-            <div>
-              <p
-                className="text-gray-600 font-semibold mb-3"
-                style={{ fontSize: "0.82rem" }}
-              >
-                Who is using this tool?
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-[#0F172A]">
+                {t.triage.whoUsingLabel}
               </p>
               <div className="space-y-2">
                 {enabledUserTypes.length > 0 ? (
@@ -732,37 +679,35 @@ export function TriageFlow({
                     return (
                       <button
                         key={ut.id}
+                        type="button"
                         onClick={() => setSelectedUserType(ut.id)}
-                        className={`w-full flex items-center gap-3 p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                        aria-pressed={active}
+                        className={`w-full min-h-[56px] flex items-center gap-3 px-4 py-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                           active
-                            ? "border-emerald-500 bg-emerald-50"
-                            : "border-gray-200 bg-white hover:border-gray-300"
+                            ? "border-[#0F766E] bg-[#F0FDF4]"
+                            : "border-[#E2E8F0] bg-white hover:border-[#94A3B8]"
                         }`}
                       >
                         <div
-                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                             active
-                              ? "border-emerald-500 bg-emerald-500"
-                              : "border-gray-300"
+                              ? "border-[#0F766E] bg-[#0F766E]"
+                              : "border-[#CBD5E1]"
                           }`}
                         >
                           {active && (
                             <div className="w-2 h-2 bg-white rounded-full" />
                           )}
                         </div>
-                        <div className="text-left">
+                        <div className="min-w-0">
                           <p
-                            className={`font-medium ${
-                              active ? "text-emerald-700" : "text-gray-700"
+                            className={`text-sm font-semibold ${
+                              active ? "text-[#0F766E]" : "text-[#0F172A]"
                             }`}
-                            style={{ fontSize: "0.82rem" }}
                           >
                             {ut.label}
                           </p>
-                          <p
-                            className="text-gray-400"
-                            style={{ fontSize: "0.68rem" }}
-                          >
+                          <p className="text-xs text-[#64748B] leading-snug">
                             {ut.description}
                           </p>
                         </div>
@@ -770,43 +715,37 @@ export function TriageFlow({
                     );
                   })
                 ) : (
-                  <p className="text-gray-400 text-sm">
-                    Walang user types na na-set.
-                  </p>
+                  <p className="text-xs text-[#64748B]">{t.triage.noUserTypes}</p>
                 )}
               </div>
             </div>
           </div>
         )}
 
-        {/* STEP 3 — Red Flags */}
+        {/* STEP 3: Red Flag Screening */}
         {step === 3 && (
           <div className="space-y-4">
             <div>
-              <h2
-                className="text-gray-800 mb-1"
-                style={{ fontSize: "1.1rem", fontWeight: 700 }}
-              >
-                Red Flag Screening
+              <h2 className="text-lg font-bold text-[#0F172A]">
+                {t.triage.redFlagsHeading}
               </h2>
-              <p className="text-gray-400" style={{ fontSize: "0.78rem" }}>
-                Check if ANY of these emergency symptoms are present
+              <p className="text-xs text-[#64748B] mt-0.5">
+                {t.triage.redFlagsSub}
               </p>
             </div>
 
             {checkedFlags.size > 0 && (
-              <div className="bg-red-50 border border-red-200 rounded-2xl p-3.5 flex items-center gap-3">
-                <CircleAlert className="w-5 h-5 text-red-600 shrink-0" />
+              <div
+                role="alert"
+                className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 flex items-center gap-3"
+              >
+                <CircleAlert className="w-5 h-5 text-[#DC2626] shrink-0" />
                 <div>
-                  <p
-                    className="text-red-700 font-semibold"
-                    style={{ fontSize: "0.82rem" }}
-                  >
-                    Emergency Detected
+                  <p className="text-xs font-semibold text-[#DC2626]">
+                    {t.triage.emergencyDetectedTitle}
                   </p>
-                  <p className="text-red-600" style={{ fontSize: "0.7rem" }}>
-                    {checkedFlags.size} red flag(s) selected — will trigger
-                    emergency response
+                  <p className="text-[11px] text-[#991B1B]">
+                    {checkedFlags.size} {t.triage.emergencyDetectedSub}
                   </p>
                 </div>
               </div>
@@ -819,172 +758,154 @@ export function TriageFlow({
                   return (
                     <button
                       key={flag.id}
+                      type="button"
                       onClick={() => toggleFlag(flag.id)}
-                      className={`w-full flex items-start gap-3 p-4 rounded-2xl border-2 transition-all cursor-pointer text-left ${
+                      aria-pressed={checked}
+                      className={`w-full min-h-[56px] flex items-start gap-3 px-4 py-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                         checked
-                          ? "border-red-400 bg-red-50"
-                          : "border-gray-200 bg-white hover:border-gray-300"
+                          ? "border-[#DC2626] bg-[#FEF2F2]"
+                          : "border-[#E2E8F0] bg-white hover:border-[#94A3B8]"
                       }`}
                     >
                       <div
-                        className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 mt-0.5 ${
-                          checked ? "bg-red-500" : "bg-gray-200"
+                        className={`w-5 h-5 rounded flex items-center justify-center shrink-0 mt-0.5 border ${
+                          checked
+                            ? "bg-[#DC2626] border-[#DC2626]"
+                            : "bg-white border-[#CBD5E1]"
                         }`}
                       >
                         {checked && (
                           <CheckCircle2 className="w-3.5 h-3.5 text-white" />
                         )}
                       </div>
-                      <div>
+                      <div className="flex-1 min-w-0">
                         <p
-                          className={`font-medium ${
-                            checked ? "text-red-700" : "text-gray-700"
+                          className={`text-sm font-medium leading-snug ${
+                            checked ? "text-[#991B1B]" : "text-[#0F172A]"
                           }`}
-                          style={{ fontSize: "0.82rem" }}
                         >
                           {flag.symptom}
                         </p>
-                        <div className="flex items-center gap-1.5 mt-1">
-                          <span
-                            className={`px-1.5 py-0.5 rounded-md ${
-                              flag.severity === "Critical"
-                                ? "bg-red-100 text-red-600"
-                                : "bg-orange-100 text-orange-600"
-                            }`}
-                            style={{ fontSize: "0.6rem", fontWeight: 600 }}
-                          >
-                            {flag.severity}
-                          </span>
-                        </div>
+                        <span
+                          className={`inline-block mt-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                            flag.severity === "Critical"
+                              ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
+                              : "bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]"
+                          }`}
+                        >
+                          {flag.severity}
+                        </span>
                       </div>
                     </button>
                   );
                 })
               ) : (
-                <p className="text-gray-400 text-sm text-center py-4">
-                  Walang nakalagay na red flags ang admin.
+                <p className="text-xs text-[#64748B] text-center py-4">
+                  {t.triage.noRedFlagsConfigured}
                 </p>
               )}
             </div>
 
             {checkedFlags.size === 0 && (
-              <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-3.5 flex items-center gap-3 mt-2">
-                <CircleCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                <p className="text-emerald-700" style={{ fontSize: "0.78rem" }}>
-                  If none apply, tap <strong>Next</strong> to continue
-                  assessment
-                </p>
+              <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg p-3.5 flex items-center gap-2.5">
+                <CircleCheck className="w-4 h-4 text-[#15803D] shrink-0" />
+                <p className="text-xs text-[#166534]">{t.triage.ifNoneApply}</p>
               </div>
             )}
           </div>
         )}
 
-        {/* STEP 4 — Symptom Clusters */}
+        {/* STEP 4: Symptom Clusters */}
         {step === 4 && (
           <div className="space-y-4">
             <div>
-              <h2
-                className="text-gray-800 mb-1"
-                style={{ fontSize: "1.1rem", fontWeight: 700 }}
-              >
-                Symptom Assessment
+              <h2 className="text-lg font-bold text-[#0F172A]">
+                {t.triage.symptomsHeading}
               </h2>
-              <p className="text-gray-400" style={{ fontSize: "0.78rem" }}>
-                Select a category and answer the screening questions
+              <p className="text-xs text-[#64748B] mt-0.5">
+                {t.triage.symptomsSub}
               </p>
             </div>
 
-            {/* AGE-AWARE: walang applicable na kategorya para sa napiling edad */}
             {visibleClusters.length === 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
-                <CircleAlert className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-4 flex items-start gap-3">
+                <CircleAlert className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
                 <div>
-                  <p
-                    className="text-amber-800 font-semibold"
-                    style={{ fontSize: "0.82rem" }}
-                  >
-                    Walang naka-set na tanong para sa edad na ito
+                  <p className="text-xs font-semibold text-[#92400E]">
+                    {t.triage.noAgeQuestionsTitle}
                   </p>
-                  <p className="text-amber-700 mt-0.5" style={{ fontSize: "0.75rem" }}>
-                    Mangyaring kumonsulta sa inyong Barangay Health Worker. Tapikin
-                    ang <strong>Get Result</strong> para sa gabay.
+                  <p className="text-xs text-[#92400E] mt-0.5 leading-relaxed">
+                    {t.triage.noAgeQuestionsBody}
                   </p>
                 </div>
               </div>
             )}
 
-            {/* Cluster tabs */}
-            <div className={`flex gap-2 overflow-x-auto pb-1 ${visibleClusters.length === 0 ? "hidden" : ""}`}>
-              {visibleClusters.map((cluster) => {
-                const active = activeCluster === cluster.id;
-                const walk = walkCluster(cluster, answers, selectedAge);
-                const complete = walk.complete;
-                const inProgress = walk.started && !walk.complete;
-                return (
-                  <button
-                    key={cluster.id}
-                    onClick={() => setActiveCluster(active ? null : cluster.id)}
-                    className={`px-4 py-2.5 rounded-xl whitespace-nowrap transition-all cursor-pointer flex items-center gap-2 ${
-                      active
-                        ? "bg-emerald-600 text-white"
-                        : complete
-                          ? "bg-emerald-100 text-emerald-700 border border-emerald-200"
-                          : inProgress
-                            ? "bg-amber-50 text-amber-700 border border-amber-200"
-                            : "bg-white text-gray-600 border border-gray-200"
-                    }`}
-                    style={{ fontSize: "0.78rem", fontWeight: 500 }}
-                  >
-                    {cluster.name}
-                    {complete && !active && (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    )}
-                    {inProgress && !active && (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
-                        aria-label="in progress"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Category selector buttons */}
+            {visibleClusters.length > 0 && (
+              <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 hide-scrollbar">
+                {visibleClusters.map((cluster) => {
+                  const active = activeCluster === cluster.id;
+                  const walk = walkCluster(cluster, answers, selectedAge);
+                  const complete = walk.complete;
+                  const inProgress = walk.started && !walk.complete;
+                  return (
+                    <button
+                      key={cluster.id}
+                      type="button"
+                      onClick={() => setActiveCluster(active ? null : cluster.id)}
+                      className={`min-h-[48px] px-4 rounded-lg whitespace-nowrap border text-xs font-semibold transition-colors duration-150 cursor-pointer flex items-center gap-2 ${
+                        active
+                          ? "bg-[#0F766E] text-white border-[#0F766E]"
+                          : complete
+                            ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
+                            : inProgress
+                              ? "bg-[#FFFBEB] text-[#D97706] border-[#FDE68A]"
+                              : "bg-white text-[#475569] border-[#E2E8F0] hover:border-[#94A3B8]"
+                      }`}
+                    >
+                      <span>{cluster.name}</span>
+                      {complete && !active && (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      )}
+                      {inProgress && !active && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-[#D97706]"
+                          aria-label="In progress"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-            {/* Questions — GUIDED (isa-isa, sumusunod sa decision tree) */}
+            {/* Questions */}
             {visibleClusters.length > 0 &&
               (activeVisibleCluster && activeWalk ? (
                 <div className="space-y-3">
-                  {/* Mga nasagot na tanong sa daan (pwedeng baguhin) */}
                   {activeWalk.path.map((p) => renderQuestionCard(p.question))}
-
-                  {/* Kasalukuyang tanong (kung hindi pa terminal) */}
                   {activeWalk.current && renderQuestionCard(activeWalk.current)}
 
-                  {/* Outcome ng kategorya kapag naabot na ang dulo ng tree */}
                   {activeWalk.complete && activeWalk.terminal && (() => {
-                    const style =
-                      resultStyles[activeWalk.terminal] ||
-                      resultStyles["Non-Urgent"];
+                    const tier = mapUrgencyToCareTier(activeWalk.terminal);
                     return (
                       <div
-                        className={`${style.bg} ${style.border} border-2 rounded-2xl p-4 flex items-start gap-3`}
+                        className={`rounded-lg border p-4 flex items-start gap-3 ${
+                          tier === "red"
+                            ? "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
+                            : tier === "amber"
+                              ? "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+                              : "bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]"
+                        }`}
                       >
-                        <CircleCheck className={`w-5 h-5 shrink-0 ${style.text}`} />
+                        <CircleCheck className="w-5 h-5 shrink-0 mt-0.5" />
                         <div>
-                          <p
-                            className={`font-semibold ${style.text}`}
-                            style={{ fontSize: "0.82rem" }}
-                          >
-                            Batay sa mga sagot, ang kategoryang ito ay:{" "}
-                            {activeWalk.terminal}
+                          <p className="text-xs font-semibold">
+                            {t.triage.categoryOutcomePrefix} {activeWalk.terminal}
                           </p>
-                          <p
-                            className={`${style.text} opacity-80 mt-0.5`}
-                            style={{ fontSize: "0.72rem" }}
-                          >
-                            Tapikin ang <strong>Get Result</strong> sa ibaba, o
-                            pumili ng ibang kategorya kung mayroon pang ibang
-                            sintomas.
+                          <p className="text-xs mt-0.5 opacity-90">
+                            {t.triage.categoryOutcomeHint}
                           </p>
                         </div>
                       </div>
@@ -992,226 +913,388 @@ export function TriageFlow({
                   })()}
                 </div>
               ) : (
-                <div className="bg-gray-100 rounded-2xl p-8 text-center">
-                  <Stethoscope className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-                  <p className="text-gray-500" style={{ fontSize: "0.82rem" }}>
-                    Select a symptom category above
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-8 text-center">
+                  <Stethoscope className="w-8 h-8 text-[#94A3B8] mx-auto mb-2.5" />
+                  <p className="text-sm font-medium text-[#475569]">
+                    {t.triage.selectCategoryPrompt}
                   </p>
-                  <p className="text-gray-400 mt-1" style={{ fontSize: "0.7rem" }}>
-                    Answer the questions to get guidance
+                  <p className="text-xs text-[#64748B] mt-1">
+                    {t.triage.selectCategorySub}
                   </p>
                 </div>
               ))}
 
-            {/* SAFETY: paalala kung hindi pa kumpleto ang assessment */}
             {visibleClusters.length > 0 && !isStep4Complete() && (
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-3">
-                <CircleAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                <p className="text-amber-700" style={{ fontSize: "0.75rem" }}>
-                  Pumili ng kategorya at sagutin ang mga tanong hanggang makakuha
-                  ng resulta ang <strong>bawat</strong> napiling kategorya. Ito ay
-                  tumutulong na hindi malampasan ang mahahalagang sintomas.
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-3.5 flex items-start gap-2.5">
+                <CircleAlert className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                <p className="text-xs text-[#92400E] leading-relaxed">
+                  {t.triage.incompleteReminder}
                 </p>
               </div>
             )}
           </div>
         )}
 
-        {/* STEP 5 — Result */}
-        {step === 5 &&
-          finalResult &&
-          (() => {
-            const style =
-              resultStyles[finalResult.urgency as Urgency] ||
-              resultStyles["Non-Urgent"];
-            const ResultIcon = style.icon;
-            return (
-              <div className="space-y-5">
-                {/* Result card */}
-                <div
-                  className={`${style.bg} ${style.border} border-2 rounded-2xl p-6 text-center`}
-                >
-                  <div
-                    className={`w-16 h-16 ${style.btnBg} rounded-2xl flex items-center justify-center mx-auto mb-4`}
-                  >
-                    <ResultIcon className="w-8 h-8 text-white" />
+        {/* STEP 5: NHS-Style 3-Tier Care Card + Zero-PII Shareable Summary */}
+        {step === 5 && finalResult && (() => {
+          const tier = mapUrgencyToCareTier(finalResult.urgency as Urgency);
+          const care = t.triage.careCard;
+
+          const headerBg =
+            tier === "red"
+              ? "bg-[#DC2626]"
+              : tier === "amber"
+                ? "bg-[#D97706]"
+                : "bg-[#15803D]";
+          const cardBorder =
+            tier === "red"
+              ? "border-[#FECACA]"
+              : tier === "amber"
+                ? "border-[#FDE68A]"
+                : "border-[#BBF7D0]";
+          const cardSurface =
+            tier === "red"
+              ? "bg-[#FEF2F2]/40"
+              : tier === "amber"
+                ? "bg-[#FFFBEB]/40"
+                : "bg-[#F0FDF4]/40";
+          const careTitle =
+            tier === "red"
+              ? care.redHeader
+              : tier === "amber"
+                ? care.amberHeader
+                : care.greenHeader;
+          const careSubtitle =
+            tier === "red"
+              ? care.redSub
+              : tier === "amber"
+                ? care.amberSub
+                : care.greenSub;
+
+          return (
+            <div className="space-y-5">
+              {/* NHS Digital Service Manual Care Card */}
+              <section
+                aria-label="Triage Care Card"
+                className={`rounded-xl border-2 ${cardBorder} ${cardSurface} overflow-hidden`}
+              >
+                <div className={`${headerBg} px-5 py-4 text-white`}>
+                  <div className="flex items-start gap-3">
+                    {tier === "red" ? (
+                      <CircleAlert className="w-6 h-6 shrink-0 mt-0.5" />
+                    ) : tier === "amber" ? (
+                      <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
+                    ) : (
+                      <CircleCheck className="w-6 h-6 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-0.5">
+                      <h2 className="text-base font-bold leading-snug">
+                        {careTitle}
+                      </h2>
+                      <p className="text-xs text-white/90">{careSubtitle}</p>
+                    </div>
                   </div>
-                  <h2
-                    className={`${style.text}`}
-                    style={{ fontSize: "1.2rem", fontWeight: 800 }}
-                  >
-                    {finalResult.title}
-                  </h2>
-                  <p
-                    className={`${style.text} mt-2 opacity-80`}
-                    style={{ fontSize: "0.82rem" }}
-                  >
-                    {finalResult.description}
-                  </p>
                 </div>
 
-                {/* Patient context — informational lang, hindi nakakaapekto sa resulta */}
-                {(selectedAgeLabel || selectedUserTypeLabel) && (
-                  <div className="flex flex-wrap gap-2">
-                    {selectedAgeLabel && (
-                      <span
-                        className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-gray-600"
-                        style={{ fontSize: "0.72rem" }}
+                <div className="bg-white p-5 space-y-4">
+                  {/* Immediate Emergency 1-tap Call CTA for Red Tier */}
+                  {tier === "red" && (
+                    <div className="no-print space-y-2.5">
+                      <a
+                        href={`tel:${NATIONAL_EMERGENCY_NUMBER}`}
+                        className="w-full min-h-[52px] px-4 py-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors duration-150"
                       >
-                        Age: <strong className="text-gray-800">{selectedAgeLabel}</strong>
-                      </span>
-                    )}
-                    {selectedUserTypeLabel && (
-                      <span
-                        className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-gray-600"
-                        style={{ fontSize: "0.72rem" }}
+                        <Phone className="w-5 h-5" />
+                        <span>{care.call911Cta}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={onEmergency}
+                        className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#DC2626] font-semibold text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
                       >
-                        User: <strong className="text-gray-800">{selectedUserTypeLabel}</strong>
-                      </span>
-                    )}
-                  </div>
-                )}
+                        <Phone className="w-4 h-4" />
+                        <span>{care.openHotlinesCta}</span>
+                      </button>
+                    </div>
+                  )}
 
-                {/* Instructions */}
-                <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
-                  <div>
-                    <p
-                      className="text-gray-500 font-semibold mb-2"
-                      style={{
-                        fontSize: "0.72rem",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
-                      }}
-                    >
-                      What to do
-                    </p>
-                    <p
-                      className="text-gray-700 leading-relaxed whitespace-pre-line"
-                      style={{ fontSize: "0.85rem" }}
-                    >
+                  {/* Amber Tier 1-tap Health Station Contacts CTA */}
+                  {tier === "amber" && onContacts && (
+                    <div className="no-print">
+                      <button
+                        type="button"
+                        onClick={onContacts}
+                        className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
+                      >
+                        <MapPin className="w-4 h-4" />
+                        <span>{care.viewStationsCta}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Clinical guidance from active triage protocol */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-[#0F172A]">
+                        {care.whatToDo}
+                      </h3>
+                      {finalResult.timeframe && (
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]">
+                          {finalResult.timeframe}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-line">
                       {finalResult.defaultAction}
                     </p>
                   </div>
-                  <div className="border-t border-gray-100 pt-3">
-                    <p
-                      className="text-gray-500 font-semibold mb-2"
-                      style={{
-                        fontSize: "0.72rem",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
-                      }}
-                    >
-                      If condition worsens
+
+                  {/* Green Tier Do / Avoid Self-Care Checklist */}
+                  {tier === "green" && (
+                    <div className="grid grid-cols-1 gap-3 pt-3 border-t border-[#E2E8F0]">
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-[#15803D]">
+                          {care.doHeading}
+                        </p>
+                        <ul className="space-y-1.5">
+                          {care.homeCareDos.map((item) => (
+                            <li
+                              key={item}
+                              className="flex items-start gap-2 text-xs text-[#475569] leading-relaxed"
+                            >
+                              <Check className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
+                        <p className="text-xs font-semibold text-[#DC2626]">
+                          {care.dontHeading}
+                        </p>
+                        <ul className="space-y-1.5">
+                          {care.homeCareDonts.map((item) => (
+                            <li
+                              key={item}
+                              className="flex items-start gap-2 text-xs text-[#475569] leading-relaxed"
+                            >
+                              <X className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Checked Red Flags */}
+                  {flaggedRedFlagNames.length > 0 && (
+                    <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2">
+                      <p className="text-xs font-semibold text-[#DC2626]">
+                        {care.redFlagsDetected}
+                      </p>
+                      <ul className="space-y-1.5">
+                        {flaggedRedFlagNames.map((symptom) => (
+                          <li
+                            key={symptom}
+                            className="flex items-start gap-2 text-xs text-[#991B1B]"
+                          >
+                            <XCircle className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5" />
+                            <span>{symptom}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Escalation Warning Strip */}
+                  <div className="pt-3 border-t border-[#E2E8F0] space-y-1">
+                    <p className="text-xs font-semibold text-[#0F172A]">
+                      {care.escalationHeading}
                     </p>
-                    <p
-                      className="text-gray-600 leading-relaxed whitespace-pre-line"
-                      style={{ fontSize: "0.82rem" }}
-                    >
+                    <p className="text-xs text-[#475569] leading-relaxed whitespace-pre-line">
                       {finalResult.escalationNote}
                     </p>
                   </div>
                 </div>
+              </section>
 
-                {/* Red flags found */}
-                {checkedFlags.size > 0 && (
-                  <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
-                    <p
-                      className="text-red-700 font-semibold mb-2"
-                      style={{ fontSize: "0.82rem" }}
-                    >
-                      Red Flags Detected:
+              {/* Zero-PII Shareable Triage Summary Card */}
+              <section
+                id="triage-summary-print"
+                aria-label={t.triage.summary.title}
+                className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden"
+              >
+                <div className="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-[#0F172A]">
+                      {t.triage.summary.title}
+                    </h3>
+                    <p className="text-[11px] text-[#64748B]">
+                      {t.triage.summary.subtitle}
                     </p>
-                    <ul className="space-y-1.5">
-                      {data.redFlags
-                        .filter((f) => checkedFlags.has(f.id))
-                        .map((f) => (
-                          <li key={f.id} className="flex items-start gap-2">
-                            <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
-                            <span
-                              className="text-red-700"
-                              style={{ fontSize: "0.78rem" }}
-                            >
-                              {f.symptom}
-                            </span>
-                          </li>
-                        ))}
-                    </ul>
                   </div>
-                )}
-
-                {/* Actions */}
-                <div className="space-y-2.5">
-                  {(finalResult.urgency === "Emergency" ||
-                    finalResult.urgency === "Urgent") && (
-                    <a
-                      href={`tel:${NATIONAL_EMERGENCY_NUMBER}`}
-                      className={`w-full ${style.btnBg} text-white rounded-2xl p-4 flex items-center justify-center gap-2 font-semibold`}
-                      style={{ fontSize: "0.9rem" }}
-                    >
-                      <Phone className="w-5 h-5" />
-                      Call Emergency Services ({NATIONAL_EMERGENCY_NUMBER})
-                    </a>
-                  )}
-                  <button
-                    onClick={restartTriage}
-                    className="w-full bg-gray-100 text-gray-600 rounded-2xl p-4 flex items-center justify-center gap-2 font-medium cursor-pointer hover:bg-gray-200 transition-colors"
-                    style={{ fontSize: "0.85rem" }}
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    Start New Assessment
-                  </button>
-                  <button
-                    onClick={onBack}
-                    className="w-full bg-white border border-gray-200 text-gray-600 rounded-2xl p-4 flex items-center justify-center gap-2 font-medium cursor-pointer hover:bg-gray-50 transition-colors"
-                    style={{ fontSize: "0.85rem" }}
-                  >
-                    <Home className="w-4 h-4" />
-                    Go Home
-                  </button>
+                  <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
                 </div>
 
-                <p
-                  className="text-center text-gray-300"
-                  style={{ fontSize: "0.65rem" }}
+                <dl className="divide-y divide-[#E2E8F0] text-xs px-4">
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <dt className="text-[#64748B]">
+                      {t.triage.summary.timestampLabel}
+                    </dt>
+                    <dd className="font-mono text-[#0F172A] text-right">
+                      {formattedTimestamp}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <dt className="text-[#64748B]">
+                      {t.triage.summary.tierLabel}
+                    </dt>
+                    <dd className="font-semibold text-[#0F172A] text-right">
+                      {finalResult.urgency}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <dt className="text-[#64748B]">
+                      {t.triage.summary.ageLabel}
+                    </dt>
+                    <dd className="text-[#0F172A] text-right">
+                      {selectedAgeLabel ?? t.triage.summary.none}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <dt className="text-[#64748B]">
+                      {t.triage.summary.userTypeLabel}
+                    </dt>
+                    <dd className="text-[#0F172A] text-right">
+                      {selectedUserTypeLabel ?? t.triage.summary.none}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-start justify-between gap-3">
+                    <dt className="text-[#64748B] shrink-0">
+                      {t.triage.summary.clustersLabel}
+                    </dt>
+                    <dd className="text-[#0F172A] text-right">
+                      {screenedClusterNames.length > 0
+                        ? screenedClusterNames.join(", ")
+                        : t.triage.summary.none}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-start justify-between gap-3">
+                    <dt className="text-[#64748B] shrink-0">
+                      {t.triage.summary.redFlagsLabel}
+                    </dt>
+                    <dd className="text-[#0F172A] text-right">
+                      {flaggedRedFlagNames.length > 0
+                        ? `${flaggedRedFlagNames.length} (${flaggedRedFlagNames.join(", ")})`
+                        : t.triage.summary.none}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 space-y-1">
+                    <dt className="text-[#64748B]">
+                      {t.triage.summary.actionLabel}
+                    </dt>
+                    <dd className="text-[#475569] leading-relaxed">
+                      {finalResult.defaultAction}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="px-4 py-2.5 bg-[#F8FAFC] border-t border-[#E2E8F0] space-y-1">
+                  <p className="text-[11px] font-mono text-[#475569]">
+                    {t.triage.summary.raNotice}
+                  </p>
+                  <p className="text-[11px] font-mono text-[#64748B]">
+                    {wasLoggedOffline
+                      ? t.triage.summary.outboxQueuedNote
+                      : t.triage.summary.outboxSyncedNote}
+                  </p>
+                </div>
+
+                {/* Copy & Print/PDF actions */}
+                <div className="no-print p-3 border-t border-[#E2E8F0] grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySummary()}
+                    className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                  >
+                    {copied ? (
+                      <Check className="w-4 h-4 text-[#15803D]" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-[#0F766E]" />
+                    )}
+                    <span>
+                      {copied ? t.common.copied : t.common.copySummary}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4 text-[#0F766E]" />
+                    <span>{t.common.printPdf}</span>
+                  </button>
+                </div>
+              </section>
+
+              {/* Bottom Navigation Actions */}
+              <div className="no-print grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={restartTriage}
+                  className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
                 >
-                  This result is for guidance only and does not constitute a
-                  medical diagnosis
-                </p>
+                  <RotateCcw className="w-4 h-4 text-[#475569]" />
+                  <span>{t.triage.startNew}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="min-h-[48px] px-3 rounded-lg bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                >
+                  <Home className="w-4 h-4 text-[#475569]" />
+                  <span>{t.triage.goHome}</span>
+                </button>
               </div>
-            );
-          })()}
+
+              <MedicalDisclaimer compact />
+            </div>
+          );
+        })()}
       </div>
 
-      {/* Bottom action bar (not on step 5) */}
+      {/* Bottom Sticky Action Bar (Steps 1–4 only) */}
       {step < 5 && (
-        <div className="shrink-0 border-t border-gray-200 bg-white px-4 py-4">
-          <div className="mx-auto w-full max-w-[430px]">
-            <button
-              onClick={handleNext}
-              disabled={!canNext()}
-              className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-semibold transition-all cursor-pointer ${
-                step === 3 && checkedFlags.size > 0
-                  ? "bg-red-600 hover:bg-red-700 text-white"
-                  : canNext()
-                    ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                    : "bg-gray-200 text-gray-400 cursor-not-allowed"
-              }`}
-              style={{ fontSize: "0.9rem" }}
-            >
-              {step === 3 && checkedFlags.size > 0 ? (
-                <>
-                  <AlertTriangle className="w-4 h-4" />
-                  Emergency Detected - View Result
-                </>
-              ) : step === 4 ? (
-                "Get Result"
-              ) : (
-                <>
-                  Next <ChevronRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </div>
+        <div className="no-print shrink-0 border-t border-[#E2E8F0] bg-white px-4 py-3">
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={!canNext()}
+            className={`w-full min-h-[50px] px-4 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-colors duration-150 ${
+              step === 3 && checkedFlags.size > 0
+                ? "bg-[#DC2626] hover:bg-[#B91C1C] text-white cursor-pointer"
+                : canNext()
+                  ? "bg-[#0F766E] hover:bg-[#115E59] text-white cursor-pointer"
+                  : "bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed"
+            }`}
+          >
+            {step === 3 && checkedFlags.size > 0 ? (
+              <>
+                <AlertTriangle className="w-4 h-4" />
+                <span>{t.triage.viewEmergencyResult}</span>
+              </>
+            ) : step === 4 ? (
+              <span>{t.triage.getResult}</span>
+            ) : (
+              <>
+                <span>{t.common.next}</span>
+                <ChevronRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
         </div>
       )}
     </div>

@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/app/utils/supabase/client";
+import { useAuth } from "@/app/context/AuthContext";
+import { demoSandbox } from "@/app/services/demoSandbox";
 import {
   BarChart,
   Bar,
@@ -44,10 +46,10 @@ interface TriageSession {
 }
 
 const URGENCY_META: Record<string, { label: string; color: string }> = {
-  Emergency: { label: "Emergency", color: "#ef4444" },
-  Urgent: { label: "Urgent", color: "#f97316" },
-  "Semi-Urgent": { label: "Semi-Urgent", color: "#eab308" },
-  "Non-Urgent": { label: "Non-Urgent", color: "#10b981" },
+  Emergency: { label: "Emergency", color: "#DC2626" },
+  Urgent: { label: "Urgent", color: "#EA580C" },
+  "Semi-Urgent": { label: "Semi-Urgent", color: "#D97706" },
+  "Non-Urgent": { label: "Non-Urgent", color: "#15803D" },
 };
 const URGENCY_ORDER = ["Emergency", "Urgent", "Semi-Urgent", "Non-Urgent"];
 
@@ -151,6 +153,7 @@ function computeStats(sessions: TriageSession[]) {
 
 // ── Component ──
 export function AnalyticsPage() {
+  const { isDemoMode } = useAuth();
   const [range, setRange] = useState("Last 30 Days");
   const [rangeOpen, setRangeOpen] = useState(false);
   const [sessions, setSessions] = useState<TriageSession[]>([]);
@@ -161,8 +164,19 @@ export function AnalyticsPage() {
     const fetchSessions = async () => {
       setLoading(true);
       setLoadError(false);
-      let query = supabase.from("triage_sessions").select("*").order("created_at", { ascending: false });
       const days = rangeDays[range];
+
+      if (isDemoMode) {
+        const cutoff = days ? Date.now() - days * 24 * 60 * 60 * 1000 : 0;
+        const filteredDemo = demoSandbox
+          .getSessions()
+          .filter((s) => !days || new Date(s.created_at).getTime() >= cutoff);
+        setSessions(filteredDemo);
+        setLoading(false);
+        return;
+      }
+
+      let query = supabase.from("triage_sessions").select("*").order("created_at", { ascending: false });
       if (days) {
         const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
         query = query.gte("created_at", since);
@@ -176,8 +190,8 @@ export function AnalyticsPage() {
       }
       setLoading(false);
     };
-    fetchSessions();
-  }, [range]);
+    void fetchSessions();
+  }, [range, isDemoMode]);
 
   const stats = useMemo(() => computeStats(sessions), [sessions]);
 
@@ -214,9 +228,8 @@ export function AnalyticsPage() {
     URL.revokeObjectURL(url);
   };
 
-  // ── PDF report (dependency-free: styled HTML → browser print/Save as PDF) ──
-  // Design uses TALA tokens: emerald #10B981 / #059669, charcoal #1E293B,
-  // Plus Jakarta Sans, rounded cards — to match the system design.
+  // ── PDF report (dependency-free: styled HTML -> browser print/Save as PDF) ──
+  // Uses local Inter/system-ui font stack so report printing works 100% offline.
   const printReport = () => {
     if (!sessions.length) return;
     const esc = (s: unknown) =>
@@ -260,12 +273,10 @@ export function AnalyticsPage() {
 
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" />
 <title>${esc(reportName)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   @page{size:A4;margin:16mm 14mm;}
-  body{font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1E293B;margin:0;background:#fff;}
+  body{font-family:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0F172A;margin:0;background:#fff;}
   .head{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:14px;border-bottom:2px solid #10B981;}
   .brand{display:flex;align-items:center;gap:10px;}
   .logo{width:34px;height:34px;border-radius:10px;background:#10B981;display:flex;align-items:center;justify-content:center;}
@@ -295,7 +306,7 @@ export function AnalyticsPage() {
       <div class="logo"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z" fill="#fff"/></svg></div>
       <div><h1>TALA</h1><p>Triage Analytics Report</p></div>
     </div>
-    <div class="meta">Generated: ${esc(generated)}<br/>Barangay Malinta, Valenzuela City<br/><span class="range">${esc(range)}</span></div>
+    <div class="meta">Generated: ${esc(generated)}<br/>Community Health Station (Demo)<br/><span class="range">${esc(range)}</span></div>
   </div>
   <div class="kpis">${kpiHtml}</div>
   <h2 class="section">Triage Outcomes <span>(of completed assessments)</span></h2>
@@ -305,7 +316,7 @@ export function AnalyticsPage() {
     <div><h2 class="section">Top Symptom Categories</h2><div class="card"><table><thead><tr><th>Category</th><th class="num">Count</th><th class="num">Share</th></tr></thead><tbody>${symptomRows}</tbody></table></div></div>
   </div>
   <div class="note"><strong>Privacy:</strong> This report contains only aggregated, anonymous data for the selected period. TALA does not collect, store, or display any personally identifiable patient information.</div>
-  <div class="foot"><span>TALA — Triage and Localized health Assistance</span><span>Generated by TALA Admin</span></div>
+  <div class="foot"><span>TALA: Offline-First Community Health PWA (Demo Environment)</span><span>Generated by TALA Admin</span></div>
 </body></html>`;
 
     // I-render sa nakatagong iframe at doon mag-print — walang pop-up window,
@@ -344,7 +355,7 @@ export function AnalyticsPage() {
   };
 
   return (
-    <div className="h-full overflow-auto bg-gray-50/50">
+    <div className="h-full overflow-auto bg-[#F8FAFC]">
       <div className="max-w-[1400px] mx-auto px-8 py-6 space-y-6">
         {/* Page header */}
         <div className="flex items-center justify-between">
@@ -369,11 +380,11 @@ export function AnalyticsPage() {
               <span className="text-gray-700">CSV</span>
             </button>
             <button
+              type="button"
               onClick={printReport}
               disabled={loading || stats.total === 0}
               title="Generate a printable PDF report"
-              className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{ fontSize: "0.85rem" }}
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium"
             >
               <Printer className="w-4 h-4" />
               <span>PDF Report</span>
@@ -440,23 +451,23 @@ export function AnalyticsPage() {
           </div>
         ) : (
           <>
-            {/* ── KPI Cards ── */}
-            <div className="grid grid-cols-5 gap-4">
+            {/* ── KPI Strip (hairline divided) ── */}
+            <div className="grid grid-cols-2 lg:grid-cols-5 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
               {[
-                { label: "Total Assessments", value: stats.total.toLocaleString(), icon: Activity, iconBg: "bg-emerald-100", iconColor: "text-emerald-600" },
-                { label: "Completed", value: stats.completed.toLocaleString(), icon: ClipboardCheck, iconBg: "bg-blue-100", iconColor: "text-blue-600" },
-                { label: "Completion Rate", value: `${stats.completionRate}%`, icon: BarChart3, iconBg: "bg-violet-100", iconColor: "text-violet-600" },
-                { label: "Red Flags Triggered", value: stats.redFlagTriggers.toString(), icon: AlertCircle, iconBg: "bg-red-100", iconColor: "text-red-600" },
-                { label: "Abandoned", value: stats.abandoned.toString(), icon: TrendingDown, iconBg: "bg-amber-100", iconColor: "text-amber-600" },
+                { label: "Total Assessments", value: stats.total.toLocaleString(), icon: Activity, iconColor: "text-[#0F766E]" },
+                { label: "Completed", value: stats.completed.toLocaleString(), icon: ClipboardCheck, iconColor: "text-[#15803D]" },
+                { label: "Completion Rate", value: `${stats.completionRate}%`, icon: BarChart3, iconColor: "text-[#0F766E]" },
+                { label: "Red Flags Triggered", value: stats.redFlagTriggers.toString(), icon: AlertCircle, iconColor: "text-[#DC2626]" },
+                { label: "Abandoned", value: stats.abandoned.toString(), icon: TrendingDown, iconColor: "text-[#D97706]" },
               ].map((card) => {
                 const Icon = card.icon;
                 return (
-                  <div key={card.label} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                    <div className={`p-2.5 rounded-xl w-fit mb-3 ${card.iconBg}`}>
-                      <Icon className={`w-4.5 h-4.5 ${card.iconColor}`} />
+                  <div key={card.label} className="p-4 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#64748B]">{card.label}</p>
+                      <Icon className={`w-4 h-4 ${card.iconColor}`} />
                     </div>
-                    <p className="text-gray-800 font-bold" style={{ fontSize: "1.4rem" }}>{card.value}</p>
-                    <p className="text-gray-400 mt-0.5" style={{ fontSize: "0.75rem" }}>{card.label}</p>
+                    <p className="text-2xl font-bold font-mono text-[#0F172A]">{card.value}</p>
                   </div>
                 );
               })}
@@ -652,7 +663,7 @@ export function AnalyticsPage() {
             <div className="bg-gray-100 rounded-xl p-4 flex items-start gap-3">
               <Info className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
               <p className="text-gray-500 leading-relaxed" style={{ fontSize: "0.75rem" }}>
-                Data reflects aggregated community-level patterns only. Individual assessment details are not stored or retrievable. Note: assessments completed while fully offline may not be captured, so totals can slightly undercount.
+                Data reflects aggregated community-level patterns only. Individual assessment details are not stored or retrievable. Assessments completed offline are queued locally in IndexedDB and synced automatically to Supabase once connectivity returns.
               </p>
             </div>
           </>

@@ -4,7 +4,7 @@ import { NATIONAL_EMERGENCY_NUMBER } from "../constants/emergency";
 export const initialData: TriageFlowData = {
   schemaVersion: 2,
   disclaimer:
-    "This triage tool is intended as a decision-support aid for trained Barangay Health Workers (BHWs) only. It does not replace professional medical judgment. In any life-threatening situation, call emergency services immediately. The recommendations provided are based on DOH-approved community health protocols and should be used in conjunction with proper training. Always refer patients to the nearest health facility when in doubt.",
+    "TALA provides general community health guidance and symptom navigation only. It is not a medical diagnosis and does not replace evaluation by a licensed doctor, nurse, or emergency medical team. For severe, sudden, or life-threatening symptoms, call emergency services (911) or go to the nearest hospital immediately.",
 
   ageGroups: [
     { id: 1, label: "Newborn", rangeDesc: "0 – 28 days", enabled: true },
@@ -17,10 +17,10 @@ export const initialData: TriageFlowData = {
   ],
 
   userTypes: [
-    { id: 1, label: "Barangay Health Worker", description: "Community-based primary health worker with BHW certification", enabled: true },
-    { id: 2, label: "Barangay Nutrition Scholar", description: "Nutrition-focused community volunteer", enabled: true },
-    { id: 3, label: "Midwife", description: "Licensed midwife at health station or RHU", enabled: false },
-    { id: 4, label: "Rural Health Physician", description: "Doctor assigned to municipal health office", enabled: false },
+    { id: 1, label: "Resident / Caregiver", description: "Checking symptoms for yourself or a family member", enabled: true },
+    { id: 2, label: "Community Health Worker", description: "Community volunteer assisting with health guidance", enabled: true },
+    { id: 3, label: "Midwife / Nurse", description: "Licensed clinician at a community health station", enabled: false },
+    { id: 4, label: "Clinic Physician", description: "Doctor assigned to a primary care facility", enabled: false },
   ],
 
   redFlags: [

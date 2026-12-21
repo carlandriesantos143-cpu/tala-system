@@ -1,48 +1,55 @@
 import { useState, useEffect } from "react";
 import { WifiOff, X } from "lucide-react";
+import { useOfflineStatus } from "../../hooks/useConnectivity";
+import { useLanguage } from "../../context/LanguageContext";
 
+/**
+ * Non-occluding top offline status banner rendered in normal flex flow so it
+ * never overlaps or blocks clicks on resident triage controls or modals.
+ */
 export function OfflineBadge() {
-  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const { isOnline, simulatedOffline, pendingOutboxCount } = useOfflineStatus();
+  const { t } = useLanguage();
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    const goOnline = () => { setIsOffline(false); setDismissed(false); };
-    const goOffline = () => { setIsOffline(true); setDismissed(false); };
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
+    setDismissed(false);
+  }, [isOnline, simulatedOffline]);
 
-  if (!isOffline || dismissed) return null;
+  if (isOnline || dismissed) return null;
 
   return (
-    <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-[420px]">
-      <div className="bg-gray-800/95 backdrop-blur-sm text-white rounded-2xl px-4 py-3 flex items-center gap-3 shadow-xl">
-        {/* Icon */}
-        <div className="bg-amber-500/20 p-2 rounded-xl shrink-0">
-          <WifiOff className="w-4 h-4 text-amber-400" />
+    <div
+      role="status"
+      aria-live="polite"
+      className="no-print w-full shrink-0 bg-[#FFFBEB] border-b border-[#FDE68A] text-[#0F172A] px-3.5 py-2 z-[60]"
+    >
+      <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <WifiOff
+            className="w-4 h-4 text-[#D97706] shrink-0"
+            aria-hidden="true"
+          />
+          <p className="text-xs text-[#92400E] leading-snug truncate">
+            <strong className="font-semibold text-[#0F172A]">
+              {simulatedOffline
+                ? t.offlineBadge.simulatedTitle
+                : t.offlineBadge.offlineTitle}
+            </strong>
+            {pendingOutboxCount > 0 && (
+              <span className="ml-2 font-mono text-[11px] text-[#D97706]">
+                · {pendingOutboxCount} {t.offlineBadge.queuedLabel}
+              </span>
+            )}
+          </p>
         </div>
 
-        {/* Text */}
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold text-white" style={{ fontSize: "0.8rem" }}>
-            Offline Mode    
-          </p>
-          <p className="text-gray-400 leading-snug" style={{ fontSize: "0.7rem" }}>
-            No internet — TALA is still fully usable offline.
-          </p>
-        </div>
-
-        {/* Dismiss */}
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="text-gray-500 hover:text-gray-300 shrink-0 cursor-pointer"
-          aria-label="Dismiss offline notice"
-          title="Dismiss offline notice"
+          className="min-w-[36px] min-h-[36px] -my-1 -mr-1.5 flex items-center justify-center rounded-md text-[#92400E] hover:text-[#0F172A] hover:bg-[#FEF3C7] transition-colors duration-150 shrink-0 cursor-pointer"
+          aria-label={t.offlineBadge.dismiss}
+          title={t.offlineBadge.dismiss}
         >
           <X className="w-4 h-4" />
         </button>

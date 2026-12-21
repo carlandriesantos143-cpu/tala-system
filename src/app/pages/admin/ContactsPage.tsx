@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { Plus, Search, Edit2, Trash2, X, Phone, MapPin, Building2, Loader2 } from "lucide-react";
 import { supabase } from "@/app/utils/supabase/client";
+import { useAuth } from "@/app/context/AuthContext";
+import { demoSandbox } from "@/app/services/demoSandbox";
+import { canDeleteContent } from "@/app/utils/permissions";
 import { toast } from "sonner";
 
 interface Contact {
@@ -28,6 +31,8 @@ const typeColors: Record<string, { bg: string; text: string }> = {
 };
 
 export function ContactsPage() {
+  const { user, role, isDemoMode } = useAuth();
+  const allowDelete = canDeleteContent(role);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -38,13 +43,18 @@ export function ContactsPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Kukunin ang totoong data sa Supabase pagkabukas ng page
   useEffect(() => {
-    fetchContacts();  
-  }, []);
+    void fetchContacts();
+  }, [isDemoMode]);
 
   const fetchContacts = async () => {
     setLoading(true);
+    if (isDemoMode) {
+      setContacts(demoSandbox.getContacts());
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase
       .from('emergency_contacts')
       .select('*')
@@ -80,6 +90,23 @@ export function ContactsPage() {
     }
     setSaving(true);
 
+    if (isDemoMode && user) {
+      demoSandbox.saveContact(form, editingId, {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      });
+      await fetchContacts();
+      setShowModal(false);
+      toast.success(
+        editingId
+          ? "Contact updated in Demo Sandbox."
+          : "Contact added in Demo Sandbox.",
+      );
+      setSaving(false);
+      return;
+    }
+
     const { error } = editingId
       ? await supabase.from('emergency_contacts').update(form).eq('id', editingId)
       : await supabase.from('emergency_contacts').insert([form]);
@@ -96,6 +123,24 @@ export function ContactsPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!allowDelete || !user) {
+      toast.error("Only Super Admins can permanently delete contacts.");
+      setDeleteConfirm(null);
+      return;
+    }
+
+    if (isDemoMode) {
+      demoSandbox.deleteContact(id, {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      });
+      await fetchContacts();
+      toast.success("Contact deleted from Demo Sandbox.");
+      setDeleteConfirm(null);
+      return;
+    }
+
     const { error } = await supabase.from('emergency_contacts').delete().eq('id', id);
     if (error) {
       console.error("Error deleting contact:", error);
@@ -110,24 +155,22 @@ export function ContactsPage() {
   const activeCount = contacts.filter((c) => c.status === "Active").length;
 
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-gray-50/50">
-      {/* Stats */}
-      <div className="grid grid-cols-4 gap-5">
+    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+      {/* Stats Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         {[
-          { label: "Total Contacts", value: contacts.length, icon: Phone, bg: "bg-emerald-100", iconColor: "text-emerald-600" },
-          { label: "Active", value: activeCount, icon: Building2, bg: "bg-blue-100", iconColor: "text-blue-600" },
-          { label: "Emergency Lines", value: contacts.filter(c => c.type === "Emergency").length, icon: Phone, bg: "bg-red-100", iconColor: "text-red-600" },
-          { label: "Health Facilities", value: contacts.filter(c => c.type === "Hospital" || c.type === "Health Center").length, icon: MapPin, bg: "bg-amber-100", iconColor: "text-amber-600" },
+          { label: "Total Contacts", value: contacts.length, icon: Phone, iconColor: "text-[#0F766E]" },
+          { label: "Active", value: activeCount, icon: Building2, iconColor: "text-[#15803D]" },
+          { label: "Emergency Lines", value: contacts.filter(c => c.type === "Emergency").length, icon: Phone, iconColor: "text-[#DC2626]" },
+          { label: "Health Facilities", value: contacts.filter(c => c.type === "Hospital" || c.type === "Health Center").length, icon: MapPin, iconColor: "text-[#D97706]" },
         ].map((s) => {
           const Icon = s.icon;
           return (
-            <div key={s.label} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
-              <div className="flex items-center gap-3">
-                <div className={`${s.bg} p-3 rounded-xl`}><Icon className={`w-5 h-5 ${s.iconColor}`} /></div>
-                <div>
-                  <p className="text-gray-500" style={{ fontSize: "0.8rem" }}>{s.label}</p>
-                  <p className="text-gray-900" style={{ fontSize: "1.5rem" }}>{s.value}</p>
-                </div>
+            <div key={s.label} className="p-4 flex items-center gap-3">
+              <Icon className={`w-5 h-5 shrink-0 ${s.iconColor}`} />
+              <div>
+                <p className="text-xs text-[#64748B]">{s.label}</p>
+                <p className="text-xl font-bold font-mono text-[#0F172A]">{s.value}</p>
               </div>
             </div>
           );
@@ -148,13 +191,13 @@ export function ContactsPage() {
             {types.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
-        <button onClick={openAdd} className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer" style={{ fontSize: "0.875rem" }}>
+        <button type="button" onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium">
           <Plus className="w-4 h-4" /> Add Contact
         </button>
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
         <table className="w-full">
           <thead>
             <tr className="border-b border-gray-100">
@@ -195,14 +238,15 @@ export function ContactsPage() {
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">
                         <button type="button" title="Edit Contact" onClick={() => openEdit(contact)} className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"><Edit2 className="w-4 h-4" /></button>
-                        {deleteConfirm === contact.id ? (
-                          <div className="flex items-center gap-1">
-                            <button onClick={() => handleDelete(contact.id)} className="px-2 py-1 bg-red-500 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Confirm</button>
-                            <button onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Cancel</button>
-                          </div>
-                        ) : (
-                          <button type="button" title="Delete Contact" onClick={() => setDeleteConfirm(contact.id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"><Trash2 className="w-4 h-4" /></button>
-                        )}
+                        {allowDelete &&
+                          (deleteConfirm === contact.id ? (
+                            <div className="flex items-center gap-1">
+                              <button type="button" onClick={() => handleDelete(contact.id)} className="px-2 py-1 bg-red-600 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Confirm</button>
+                              <button type="button" onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Cancel</button>
+                            </div>
+                          ) : (
+                            <button type="button" title="Delete Contact (Super Admin)" onClick={() => setDeleteConfirm(contact.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                          ))}
                       </div>
                     </td>
                   </tr>
@@ -216,7 +260,7 @@ export function ContactsPage() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-gray-800">{editingId ? "Edit Contact" : "Add New Contact"}</h3>
               <button type="button" title="Close Modal" onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"><X className="w-5 h-5 text-gray-400" /></button>
@@ -262,7 +306,7 @@ export function ContactsPage() {
             </div>
             <div className="flex justify-end gap-3 mt-6">
               <button onClick={() => setShowModal(false)} className="px-5 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer" style={{ fontSize: "0.875rem" }}>Cancel</button>
-              <button disabled={saving} onClick={handleSave} className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer disabled:opacity-60" style={{ fontSize: "0.875rem" }}>
+              <button type="button" disabled={saving} onClick={handleSave} className="flex items-center gap-2 px-5 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium">
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {editingId ? "Save Changes" : "Add Contact"}
               </button>

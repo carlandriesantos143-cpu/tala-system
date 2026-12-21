@@ -3,13 +3,14 @@ import { LogOut, User, Bell, CheckCircle2, Inbox } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../../context/AuthContext";
 import { supabase } from "../../utils/supabase/client";
+import { demoSandbox } from "../../services/demoSandbox";
+import { getRoleLabel } from "../../utils/permissions";
 
 interface HeaderProps {
   title: string;
   onNavigate: (page: string) => void;
 }
 
-// Isang notification = isang triage session na isinumite ng resident.
 interface Notif {
   id: string;
   title: string;
@@ -18,9 +19,6 @@ interface Notif {
   unread: boolean;
 }
 
-// Kailan huling "nakita" ng admin ang notifications (ISO string).
-// Anumang session na mas bago rito ay itinuturing na UNREAD. Naka-persist sa
-// localStorage kaya tama pa rin kahit mag-reload — hindi na babalik ang red dot.
 const NOTIF_LAST_SEEN_KEY = "tala_notif_last_seen";
 
 function relativeTime(iso: string): string {
@@ -36,24 +34,65 @@ function relativeTime(iso: string): string {
 
 export function Header({ title, onNavigate }: HeaderProps) {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
-  
-  // States para sa Profile
-  const [adminName, setAdminName] = useState("BHW Admin");
-  const [role, setRole] = useState("BHW Admin");
+  const { user, role, isDemoMode, logout } = useAuth();
 
-  // States para sa Notifications
+  const [displayName, setDisplayName] = useState(
+    user?.full_name || "Staff Member",
+  );
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<Notif[]>([]);
   const notifRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const roleLabel = getRoleLabel(role);
 
-  // ─── FETCH RECENT TRIAGE SESSIONS AS NOTIFICATIONS ──────────
+  useEffect(() => {
+    if (user?.full_name) {
+      setDisplayName(user.full_name);
+    }
+  }, [user?.full_name]);
+
+  const mapSessionsToNotifications = (
+    rows: {
+      id: string | number;
+      urgency_result: string | null;
+      red_flag_count: number | null;
+      created_at: string;
+      completed: boolean | null;
+    }[],
+  ): Notif[] => {
+    const lastSeen =
+      localStorage.getItem(NOTIF_LAST_SEEN_KEY) ?? "1970-01-01T00:00:00.000Z";
+    const lastSeenMs = new Date(lastSeen).getTime();
+
+    return rows.map((s) => {
+      const flags = s.red_flag_count ?? 0;
+      const abandoned = s.completed === false;
+      return {
+        id: String(s.id),
+        title: abandoned
+          ? "Triage left unfinished"
+          : `New triage: ${s.urgency_result || "Completed"}`,
+        message: abandoned
+          ? "Resident exited before reaching a result"
+          : flags > 0
+            ? `${flags} red flag${flags > 1 ? "s" : ""} flagged during assessment`
+            : "Assessment completed with no red flags",
+        createdAt: s.created_at,
+        unread: new Date(s.created_at).getTime() > lastSeenMs,
+      };
+    });
+  };
+
   const fetchNotifications = async () => {
     try {
-      const lastSeen =
-        localStorage.getItem(NOTIF_LAST_SEEN_KEY) ?? "1970-01-01T00:00:00.000Z";
+      if (isDemoMode) {
+        setNotifications(
+          mapSessionsToNotifications(demoSandbox.getSessions().slice(0, 8)),
+        );
+        return;
+      }
+
       const { data, error } = await supabase
         .from("triage_sessions")
         .select("id, urgency_result, red_flag_count, created_at, completed")
@@ -61,73 +100,59 @@ export function Header({ title, onNavigate }: HeaderProps) {
         .limit(8);
 
       if (error || !data) return;
-
-      const lastSeenMs = new Date(lastSeen).getTime();
-      const mapped: Notif[] = data.map((s: any) => {
-        const flags = s.red_flag_count ?? 0;
-        const abandoned = s.completed === false;
-        return {
-          id: String(s.id),
-          title: abandoned
-            ? "Triage left unfinished"
-            : `New triage: ${s.urgency_result || "Completed"}`,
-          message: abandoned
-            ? "Resident exited before reaching a result"
-            : flags > 0
-              ? `${flags} red flag${flags > 1 ? "s" : ""} flagged during assessment`
-              : "Assessment completed — no red flags",
-          createdAt: s.created_at,
-          unread: new Date(s.created_at).getTime() > lastSeenMs,
-        };
-      });
-      setNotifications(mapped);
+      setNotifications(mapSessionsToNotifications(data));
     } catch (err) {
       console.error("Error fetching notifications:", err);
     }
   };
 
-  // ─── FETCH PROFILE DATA ─────────────────────────────────────
   const fetchAdminProfile = async () => {
     if (!user?.id) return;
+    if (isDemoMode) {
+      const match = demoSandbox.getStaff().find((s) => s.id === user.id);
+      if (match?.full_name) setDisplayName(match.full_name);
+      return;
+    }
+
     try {
       const { data, error } = await supabase
         .from("bhw_users")
         .select("full_name")
         .eq("id", user.id)
-        .single();
+        .maybeSingle();
 
       if (!error && data?.full_name) {
-        setAdminName(data.full_name);
+        setDisplayName(data.full_name);
       }
     } catch (err) {
-      console.error("Error fetching admin name:", err);
+      console.error("Error fetching staff profile:", err);
     }
   };
 
   useEffect(() => {
-    fetchAdminProfile(); // Hugutin ang data sa unang load
-    fetchNotifications(); // Hugutin din ang pinakabagong triage sessions
+    void fetchAdminProfile();
+    void fetchNotifications();
 
-    // Makikinig ang Header kapag nag-save ang Admin sa SettingsPage
     const handleProfileUpdate = () => {
-      fetchAdminProfile();
+      void fetchAdminProfile();
     };
     window.addEventListener("profileUpdated", handleProfileUpdate);
 
-    // Isara ang notification dropdown kapag nag-click sa labas
     const handleClickOutside = (event: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+      if (
+        notifRef.current &&
+        !notifRef.current.contains(event.target as Node)
+      ) {
         setShowNotifications(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
 
-    // Cleanup listeners
     return () => {
       window.removeEventListener("profileUpdated", handleProfileUpdate);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [user]);
+  }, [user?.id, isDemoMode]);
 
   const handleLogout = async () => {
     await logout();
@@ -137,51 +162,55 @@ export function Header({ title, onNavigate }: HeaderProps) {
   const handleNotificationClick = () => {
     const opening = !showNotifications;
     setShowNotifications(opening);
-    if (opening) fetchNotifications(); // Refresh sa tuwing bubuksan
+    if (opening) void fetchNotifications();
   };
 
   const handleMarkAsRead = () => {
-    // Itala ang oras bilang "huling nakita" (naka-persist) at alisin ang unread flag.
-    // Nananatili ang listahan — hindi na "nawawala" ang history gaya ng dati.
     localStorage.setItem(NOTIF_LAST_SEEN_KEY, new Date().toISOString());
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
   };
 
-  const goToSettings = () => {
-    onNavigate("settings"); // Dadalhin ang user sa settings page
-  };
-
   return (
-    <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-8 shrink-0 relative z-40">
-      <h2 className="text-gray-800 font-bold" style={{ fontSize: "1.1rem" }}>
-        {title}
-      </h2>
-      
+    <header className="h-16 bg-white border-b border-[#E2E8F0] flex items-center justify-between px-8 shrink-0 relative z-40">
+      <div className="flex items-center gap-3">
+        <h2 className="text-[#0F172A] font-semibold text-lg">{title}</h2>
+        {isDemoMode && (
+          <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] font-mono text-[11px]">
+            Demo Mode
+          </span>
+        )}
+      </div>
+
       <div className="flex items-center gap-2">
-        
-        {/* ─── NOTIFICATIONS DROPDOWN ────────────────────────── */}
+        {/* Notifications dropdown */}
         <div className="relative mr-2" ref={notifRef}>
-          <button 
+          <button
+            type="button"
             onClick={handleNotificationClick}
-            className={`relative p-2 rounded-xl transition-all cursor-pointer ${
-              showNotifications ? "bg-emerald-50 text-emerald-600" : "text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+            className={`relative p-2 rounded-lg transition-colors duration-150 cursor-pointer ${
+              showNotifications
+                ? "bg-[#F8FAFC] text-[#0F766E]"
+                : "text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
             }`}
             aria-label="Notifications"
           >
             <Bell className="w-5 h-5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white animate-pulse" />
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-[#DC2626] rounded-full border-2 border-white" />
             )}
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="px-4 py-3 border-b border-gray-50 bg-gray-50 flex justify-between items-center">
-                <span className="text-gray-800 font-semibold" style={{ fontSize: "0.85rem" }}>Notifications</span>
+            <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-md border border-[#E2E8F0] overflow-hidden z-50">
+              <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC] flex justify-between items-center">
+                <span className="text-[#0F172A] font-semibold text-xs">
+                  Recent Triage Activity
+                </span>
                 {unreadCount > 0 && (
                   <button
+                    type="button"
                     onClick={handleMarkAsRead}
-                    className="text-emerald-600 hover:text-emerald-700 text-xs font-medium cursor-pointer transition-colors"
+                    className="text-[#0F766E] hover:text-[#115E59] text-xs font-medium cursor-pointer"
                   >
                     Mark all as read
                   </button>
@@ -194,68 +223,83 @@ export function Header({ title, onNavigate }: HeaderProps) {
                     {notifications.map((notif) => (
                       <div
                         key={notif.id}
-                        className={`p-3 rounded-xl flex gap-3 transition-colors cursor-default ${
-                          notif.unread ? "bg-emerald-50/60 hover:bg-emerald-50" : "hover:bg-gray-50"
+                        className={`p-3 rounded-lg flex gap-3 transition-colors ${
+                          notif.unread ? "bg-[#F0FDF4]" : "hover:bg-[#F8FAFC]"
                         }`}
                       >
                         <CheckCircle2
                           className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            notif.unread ? "text-emerald-500" : "text-gray-300"
+                            notif.unread ? "text-[#15803D]" : "text-[#94A3B8]"
                           }`}
                         />
                         <div>
-                          <p className="text-gray-800 font-medium" style={{ fontSize: "0.8rem" }}>{notif.title}</p>
-                          <p className="text-gray-500 leading-snug mt-0.5" style={{ fontSize: "0.72rem" }}>
+                          <p className="text-[#0F172A] font-medium text-xs">
+                            {notif.title}
+                          </p>
+                          <p className="text-[#475569] leading-snug mt-0.5 text-[11px]">
                             {notif.message}
                           </p>
-                          <p className="text-emerald-600 font-medium mt-1.5" style={{ fontSize: "0.65rem" }}>{relativeTime(notif.createdAt)}</p>
+                          <p className="text-[#64748B] font-mono mt-1 text-[10px]">
+                            {relativeTime(notif.createdAt)}
+                          </p>
                         </div>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div className="p-8 flex flex-col items-center justify-center text-center">
-                    <div className="w-12 h-12 bg-gray-50 rounded-full flex items-center justify-center mb-3">
-                      <Inbox className="w-5 h-5 text-gray-300" />
+                    <div className="w-10 h-10 bg-[#F8FAFC] border border-[#E2E8F0] rounded-full flex items-center justify-center mb-3">
+                      <Inbox className="w-5 h-5 text-[#94A3B8]" />
                     </div>
-                    <p className="text-gray-500 font-medium" style={{ fontSize: "0.85rem" }}>All caught up!</p>
-                    <p className="text-gray-400 mt-0.5" style={{ fontSize: "0.75rem" }}>No new notifications</p>
+                    <p className="text-[#475569] font-medium text-sm">
+                      All caught up
+                    </p>
+                    <p className="text-[#64748B] mt-0.5 text-xs">
+                      No recent triage notifications
+                    </p>
                   </div>
                 )}
               </div>
             </div>
           )}
         </div>
-        
-        <div className="h-8 w-px bg-gray-200 mx-2" />
-        
-        {/* ─── ADMIN PROFILE INFO (CLICKABLE) ───────────────────────────── */}
-        <button 
-          onClick={goToSettings}
+
+        <div className="h-7 w-px bg-[#E2E8F0] mx-1" />
+
+        {/* Profile info */}
+        <button
+          type="button"
+          onClick={() => onNavigate("settings")}
           title="Go to Settings"
-          className="flex items-center gap-3 p-1.5 pr-3 rounded-xl hover:bg-gray-50 transition-colors cursor-pointer text-left"
+          className="flex items-center gap-3 p-1.5 pr-3 rounded-lg hover:bg-[#F8FAFC] transition-colors cursor-pointer text-left"
         >
-          <div className="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
-            <User className="w-5 h-5 text-emerald-600" />
+          <div className="w-9 h-9 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center shrink-0">
+            <User className="w-4 h-4 text-[#0F766E]" />
           </div>
           <div className="leading-tight hidden sm:block">
-            <span className="text-gray-800 font-bold block truncate max-w-[120px]" style={{ fontSize: "0.85rem" }}>
-              {adminName}
+            <span className="text-[#0F172A] font-semibold block truncate max-w-[160px] text-xs">
+              {displayName}
             </span>
-            <span className="text-emerald-600 font-medium block" style={{ fontSize: "0.68rem" }}>
-              {role}
+            <span
+              className={`inline-block mt-0.5 text-[11px] font-medium ${
+                role === "super_admin" ? "text-[#0F766E]" : "text-[#475569]"
+              }`}
+            >
+              {roleLabel}
             </span>
           </div>
         </button>
 
-        {/* Logout Button */}
+        {/* Logout */}
         <button
+          type="button"
           onClick={handleLogout}
-          className="ml-2 flex items-center gap-2 px-3.5 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-xl transition-colors cursor-pointer font-medium"
-          style={{ fontSize: "0.82rem" }}
+          className="ml-1 flex items-center gap-2 px-3 py-2 text-[#DC2626] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-lg transition-colors duration-150 cursor-pointer font-medium text-xs"
         >
           <LogOut className="w-4 h-4" />
-          <span className="hidden sm:inline">Logout</span>
+          <span className="hidden sm:inline">
+            {isDemoMode ? "Exit Demo" : "Logout"}
+          </span>
         </button>
       </div>
     </header>

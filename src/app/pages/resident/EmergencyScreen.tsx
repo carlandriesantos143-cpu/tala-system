@@ -1,172 +1,221 @@
-import {
-  AlertTriangle,
-  Phone,
-  ArrowLeft,
-  Shield,
-} from "lucide-react";
+import { AlertTriangle, Phone, ArrowLeft, Shield, ChevronRight } from "lucide-react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { db } from "../../services/localDB";
 import { NATIONAL_EMERGENCY_NUMBER } from "../../constants/emergency";
+import { useLanguage } from "../../context/LanguageContext";
 
 interface EmergencyScreenProps {
   onBack: () => void;
+  onContacts?: () => void;
 }
 
-const emergencyContacts = [
-  { name: "National Emergency Hotline", number: NATIONAL_EMERGENCY_NUMBER, description: "Police / Fire / Medical" },
-  { name: "PNP Direct Line", number: "117", description: "Philippine National Police" },
-  { name: "DOH Hotline", number: "(02) 8651-7800", description: "Department of Health" },
-  { name: "Red Cross", number: "143", description: "Philippine Red Cross" },
-  { name: "BFP Fire Rescue", number: "(02) 8426-0219", description: "Fire & Rescue" },
+const nationalHotlines = [
+  {
+    name: "Philippine Red Cross",
+    number: "143",
+    description: "Ambulance, blood, and disaster response",
+    type: "Emergency",
+  },
+  {
+    name: "NDRRMC Operations Center",
+    number: "(02) 8911-5061",
+    description: "National disaster coordination",
+    type: "Disaster",
+  },
+  {
+    name: "DOH Public Health Hotline",
+    number: "(02) 8651-7800",
+    description: "Department of Health inquiries",
+    type: "Health",
+  },
+  {
+    name: "Bureau of Fire Protection",
+    number: "(02) 8426-0219",
+    description: "Fire & rescue assistance",
+    type: "Fire",
+  },
 ];
 
-const immediateSteps = [
-  { step: "Stay calm", detail: "Take a deep breath. Panic can delay help." },
-  { step: "Ensure safety", detail: "Make sure you and the patient are in a safe location." },
-  { step: "Call for help", detail: "Use the numbers below or ask someone nearby to call." },
-  { step: "Do not move the patient", detail: "Unless they are in immediate danger (fire, flooding)." },
-  { step: "Monitor breathing", detail: "Check if the patient is breathing. If not, begin CPR if trained." },
-];
+export function EmergencyScreen({ onBack, onContacts }: EmergencyScreenProps) {
+  const { t } = useLanguage();
 
-export function EmergencyScreen({ onBack }: EmergencyScreenProps) {
+  const localStations =
+    useLiveQuery(
+      () =>
+        db.contacts
+          .filter(
+            (c) =>
+              (!c.status || c.status.toLowerCase() === "active") &&
+              (c.type === "Health Center" || c.type === "Hospital"),
+          )
+          .toArray(),
+      [],
+    ) || [];
+
   return (
-    <div className="min-h-full bg-red-50">
-      {/* Emergency header */}
-      <div className="bg-red-600 px-5 pt-4 pb-6">
-        <div className="mx-auto w-full max-w-[430px]">
-          <button
-            onClick={onBack}
-            className="mb-4 flex items-center gap-1.5 text-red-200 hover:text-white cursor-pointer"
-            style={{ fontSize: "0.8rem" }}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to safety
-          </button>
+    <div className="min-h-full bg-white pb-6">
+      {/* High-Clarity Emergency Header (zero glassmorphism/pulse bloat) */}
+      <div className="bg-[#DC2626] px-4 pt-3 pb-5 text-white">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[44px] -ml-1 mb-2 inline-flex items-center gap-1.5 text-white/90 hover:text-white text-xs font-medium cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t.common.back}</span>
+        </button>
 
-          <div className="text-center">
-            <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-white/20 animate-pulse">
-              <AlertTriangle className="h-10 w-10 text-white" />
-            </div>
-            <h1
-              className="text-white"
-              style={{ fontSize: "1.5rem", fontWeight: 800 }}
-            >
-              EMERGENCY
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-6 h-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">
+              {t.emergency.title}
             </h1>
-            <p
-              className="mt-2 text-red-200"
-              style={{ fontSize: "0.85rem" }}
-            >
-              Call for help immediately
+            <p className="text-xs text-white/90 mt-0.5">
+              {t.emergency.subtitle}
             </p>
           </div>
         </div>
-      </div>
 
-      <div className="mx-auto -mt-3 w-full max-w-[430px] space-y-5 px-5 py-5 pb-8">
-        {/* Primary call button */}
+        {/* Immediate 1-tap 911 CTA */}
         <a
           href={`tel:${NATIONAL_EMERGENCY_NUMBER}`}
-          className="block bg-red-600 text-white rounded-2xl p-5 text-center shadow-lg shadow-red-600/30 hover:bg-red-700 transition-colors"
+          className="mt-4 w-full min-h-[56px] px-4 py-3 rounded-lg bg-white text-[#DC2626] hover:bg-[#FEF2F2] font-bold text-base flex items-center justify-center gap-2.5 transition-colors duration-150"
         >
-          <Phone className="w-8 h-8 mx-auto mb-2" />
-          <p className="font-bold" style={{ fontSize: "1.2rem" }}>
-            Call {NATIONAL_EMERGENCY_NUMBER}
-          </p>
-          <p className="text-red-200 mt-1" style={{ fontSize: "0.78rem" }}>
-            National Emergency Hotline
-          </p>
+          <Phone className="w-5 h-5 shrink-0" />
+          <span>{t.emergency.call911Title}</span>
         </a>
+        <p className="text-[11px] text-white/90 text-center mt-1.5">
+          {t.emergency.nationalHotlineSub}
+        </p>
+      </div>
 
-        {/* Other emergency contacts */}
-        <div className="space-y-2.5">
-          <p
-            className="text-red-800 font-semibold"
-            style={{ fontSize: "0.85rem" }}
-          >
-            Other Emergency Numbers
-          </p>
-          {emergencyContacts.slice(1).map((contact) => (
-            <a
-              key={contact.name}
-              href={`tel:${contact.number.replace(/[^0-9+]/g, "")}`}
-              className="flex items-center gap-3 bg-white rounded-2xl p-4 border border-red-100 shadow-sm"
-            >
-              <div className="bg-red-100 p-2.5 rounded-xl shrink-0">
-                <Phone className="w-4 h-4 text-red-600" />
-              </div>
-              <div className="flex-1">
-                <p
-                  className="text-gray-800 font-medium"
-                  style={{ fontSize: "0.85rem" }}
-                >
-                  {contact.name}
-                </p>
-                <p
-                  className="text-gray-400"
-                  style={{ fontSize: "0.7rem" }}
-                >
-                  {contact.description}
-                </p>
-              </div>
-              <span
-                className="text-red-600 font-bold"
-                style={{ fontSize: "0.9rem" }}
+      <div className="px-4 py-5 space-y-6">
+        {/* National 24/7 Hotlines (flat hairline rows) */}
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold text-[#0F172A]">
+            {t.emergency.nationalHotlinesHeading}
+          </h2>
+          <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+            {nationalHotlines.map((contact) => (
+              <div
+                key={contact.name}
+                className="py-3 flex items-center justify-between gap-3"
               >
-                {contact.number}
-              </span>
-            </a>
-          ))}
-        </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-sm font-semibold text-[#0F172A]">
+                      {contact.name}
+                    </p>
+                    <span className="px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] font-mono text-[10px] font-semibold">
+                      {t.common.open247}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    {contact.description}
+                  </p>
+                  <p className="text-xs font-mono font-semibold text-[#0F172A] mt-0.5">
+                    {contact.number}
+                  </p>
+                </div>
 
-        {/* Immediate steps */}
-        <div className="bg-white rounded-2xl border border-red-100 p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <Shield className="w-4 h-4 text-red-600" />
-            <p
-              className="text-red-700 font-semibold"
-              style={{ fontSize: "0.88rem" }}
-            >
-              While Waiting for Help
-            </p>
-          </div>
-          <div className="space-y-3.5">
-            {immediateSteps.map((item, i) => (
-              <div key={item.step} className="flex gap-3">
-                <div className="w-7 h-7 bg-red-100 rounded-lg flex items-center justify-center shrink-0">
-                  <span
-                    className="text-red-600 font-bold"
-                    style={{ fontSize: "0.72rem" }}
-                  >
-                    {i + 1}
-                  </span>
-                </div>
-                <div>
-                  <p
-                    className="text-gray-800 font-medium"
-                    style={{ fontSize: "0.82rem" }}
-                  >
-                    {item.step}
-                  </p>
-                  <p
-                    className="text-gray-500 mt-0.5"
-                    style={{ fontSize: "0.72rem" }}
-                  >
-                    {item.detail}
-                  </p>
-                </div>
+                <a
+                  href={`tel:${contact.number.replace(/[^0-9+]/g, "")}`}
+                  aria-label={`${t.common.callNow} ${contact.name}`}
+                  className="min-w-[48px] min-h-[48px] px-3.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>{t.common.callNow}</span>
+                </a>
               </div>
             ))}
           </div>
-        </div>
+        </section>
 
-        {/* Disclaimer */}
-        <div className="bg-red-100 rounded-2xl p-4 text-center">
-          <p
-            className="text-red-700"
-            style={{ fontSize: "0.72rem", lineHeight: 1.6 }}
-          >
-            If the person is unconscious, not breathing, or having a seizure —
-            do not delay. Call emergency services now and follow their
-            instructions.
+        {/* Saved Local Health Stations from IndexedDB */}
+        {localStations.length > 0 && (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-[#0F172A]">
+                {t.emergency.localDirectoryHeading}
+              </h2>
+              {onContacts && (
+                <button
+                  type="button"
+                  onClick={onContacts}
+                  className="text-xs font-semibold text-[#0F766E] hover:text-[#115E59] inline-flex items-center gap-0.5 cursor-pointer"
+                >
+                  <span>{t.emergency.viewAllContacts}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+              {localStations.slice(0, 3).map((station) => (
+                <div
+                  key={station.id}
+                  className="py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-[#0F172A] truncate">
+                      {station.name}
+                    </p>
+                    <p className="text-xs text-[#64748B] truncate">
+                      {station.location}
+                    </p>
+                    <p className="text-xs font-mono font-semibold text-[#0F172A] mt-0.5">
+                      {station.phone}
+                    </p>
+                  </div>
+                  <a
+                    href={`tel:${station.phone.replace(/[^0-9+]/g, "")}`}
+                    aria-label={`${t.common.callNow} ${station.name}`}
+                    className="min-w-[48px] min-h-[48px] px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150"
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>{t.common.callNow}</span>
+                  </a>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Immediate Steps While Waiting */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#DC2626]" aria-hidden="true" />
+            <h2 className="text-xs font-semibold text-[#0F172A]">
+              {t.emergency.whileWaitingHeading}
+            </h2>
+          </div>
+
+          <ol className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+            {t.emergency.immediateSteps.map((item, i) => (
+              <li key={item.step} className="py-3 flex items-start gap-3">
+                <span className="w-6 h-6 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  {i + 1}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-[#0F172A]">
+                    {item.step}
+                  </p>
+                  <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                    {item.detail}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* Footer Emergency Notice */}
+        <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5">
+          <p className="text-xs text-[#991B1B] leading-relaxed">
+            {t.emergency.footerNote}
           </p>
         </div>
       </div>

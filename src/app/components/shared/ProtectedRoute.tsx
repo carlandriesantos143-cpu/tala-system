@@ -10,9 +10,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   // wag muna tayong mag-kick! Magpakita muna ng loading screen.
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50/50">
-        <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-        <p className="text-gray-500 font-medium text-sm">Verifying session...</p>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC]">
+        <div className="w-8 h-8 border-2 border-[#0F766E] border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-[#64748B] font-medium text-sm">Verifying session...</p>
       </div>
     );
   }

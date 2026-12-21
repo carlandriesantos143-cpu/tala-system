@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { Plus, Search, Edit2, Loader2, Trash2, X, FileText } from "lucide-react";
 import { supabase } from "@/app/utils/supabase/client";
 import { useAuth } from "@/app/context/AuthContext";
+import { demoSandbox } from "@/app/services/demoSandbox";
+import { canDeleteContent } from "@/app/utils/permissions";
 import { toast } from "sonner";
 
 interface Article {
@@ -21,7 +23,8 @@ const categories = ["Prevention", "First Aid", "Nutrition", "Vaccination", "Chro
 const emptyForm: ArticleForm = { title: "", content: "", category: "Prevention", status: "Draft" };
 
 export function ArticlesPage() {
-  const { user } = useAuth();
+  const { user, role, isDemoMode } = useAuth();
+  const allowDelete = canDeleteContent(role);
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -31,10 +34,24 @@ export function ArticlesPage() {
   const [form, setForm] = useState(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
-  // 1. Fetch articles from Supabase (health_articles table)
+  // 1. Fetch articles (Demo Sandbox or Supabase health_articles)
   const fetchArticles = async () => {
     try {
       setLoading(true);
+      if (isDemoMode) {
+        const formattedDemo = demoSandbox.getArticles().map((item) => ({
+          id: item.id,
+          title: item.title,
+          content: item.content,
+          category: item.category || "Prevention",
+          status: item.status,
+          date: new Date(item.created_at).toISOString().split("T")[0],
+          created_by: item.created_by,
+        }));
+        setArticles(formattedDemo);
+        return;
+      }
+
       const { data, error } = await supabase
         .from('health_articles')
         .select('*')
@@ -42,7 +59,6 @@ export function ArticlesPage() {
 
       if (error) throw error;
 
-      // I-format ang data para saktong mag-match sa UI
       const formattedData = data.map(item => ({
         id: item.id,
         title: item.title,
@@ -62,10 +78,9 @@ export function ArticlesPage() {
     }
   };
 
-  // I-load agad ang articles pagka-open ng page
   useEffect(() => {
-    fetchArticles();
-  }, []);
+    void fetchArticles();
+  }, [isDemoMode]);
 
   const filtered = articles.filter((a) => {
     const matchSearch = a.title.toLowerCase().includes(search.toLowerCase());
@@ -97,6 +112,28 @@ export function ArticlesPage() {
     }
     
     try {
+      if (isDemoMode) {
+        demoSandbox.saveArticle(
+          {
+            title: form.title,
+            content: form.content,
+            category: form.category,
+            status: form.status,
+            created_by: user.id,
+          },
+          editingId,
+          { id: user.id, email: user.email, role: user.role },
+        );
+        await fetchArticles();
+        setShowModal(false);
+        toast.success(
+          editingId
+            ? "Article updated in Demo Sandbox."
+            : "Article saved in Demo Sandbox.",
+        );
+        return;
+      }
+
       if (editingId) {
          // UPDATE existing article
         const { error } = await supabase
@@ -125,7 +162,7 @@ export function ArticlesPage() {
           if (error) throw error;
       }
       
-      await fetchArticles(); // I-refresh ang listahan
+      await fetchArticles();
       setShowModal(false);
       toast.success(editingId ? "Article updated." : "Article saved.");
     } catch (error: any) {
@@ -134,9 +171,27 @@ export function ArticlesPage() {
     }
   };
 
-  // 3. Delete Article sa Supabase
+  // 3. Delete Article (Super Admin only — enforced in both UI and PostgreSQL RLS)
   const handleDelete = async (id: string) => {
+    if (!allowDelete || !user) {
+      toast.error("Only Super Admins can permanently delete articles.");
+      setDeleteConfirm(null);
+      return;
+    }
+
     try {
+       if (isDemoMode) {
+         demoSandbox.deleteArticle(id, {
+           id: user.id,
+           email: user.email,
+           role: user.role,
+         });
+         await fetchArticles();
+         setDeleteConfirm(null);
+         toast.success("Article deleted from Demo Sandbox.");
+         return;
+       }
+
        const { error } = await supabase
          .from('health_articles')
          .delete()
@@ -144,7 +199,7 @@ export function ArticlesPage() {
 
        if (error) throw error;
        
-       await fetchArticles(); // I-refresh ang listahan
+       await fetchArticles();
        setDeleteConfirm(null);
        toast.success("Article deleted.");
     } catch (error: any) {
@@ -158,47 +213,35 @@ export function ArticlesPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-full bg-gray-50/50">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+      <div className="flex items-center justify-center h-full bg-[#F8FAFC]">
+        <Loader2 className="w-7 h-7 animate-spin text-[#0F766E]" />
       </div>
     );
   }
 
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-gray-50/50">
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-5">
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="bg-emerald-100 p-3 rounded-xl">
-              <FileText className="w-5 h-5 text-emerald-600" />
-            </div>
-            <div>
-              <p className="text-gray-500" style={{ fontSize: "0.8rem" }}>Total Articles</p>
-              <p className="text-gray-900" style={{ fontSize: "1.5rem" }}>{articles.length}</p>
-            </div>
+    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+      {/* Stats Strip */}
+      <div className="grid grid-cols-3 bg-white border border-[#E2E8F0] rounded-xl divide-x divide-[#E2E8F0]">
+        <div className="p-4 flex items-center gap-3">
+          <FileText className="w-5 h-5 text-[#0F766E] shrink-0" />
+          <div>
+            <p className="text-xs text-[#64748B]">Total Articles</p>
+            <p className="text-xl font-bold font-mono text-[#0F172A]">{articles.length}</p>
           </div>
         </div>
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="bg-blue-100 p-3 rounded-xl">
-              <FileText className="w-5 h-5 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-gray-500" style={{ fontSize: "0.8rem" }}>Published</p>
-              <p className="text-gray-900" style={{ fontSize: "1.5rem" }}>{publishedCount}</p>
-            </div>
+        <div className="p-4 flex items-center gap-3">
+          <FileText className="w-5 h-5 text-[#15803D] shrink-0" />
+          <div>
+            <p className="text-xs text-[#64748B]">Published</p>
+            <p className="text-xl font-bold font-mono text-[#0F172A]">{publishedCount}</p>
           </div>
         </div>
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="bg-amber-100 p-3 rounded-xl">
-              <FileText className="w-5 h-5 text-amber-600" />
-            </div>
-            <div>
-              <p className="text-gray-500" style={{ fontSize: "0.8rem" }}>Drafts</p>
-              <p className="text-gray-900" style={{ fontSize: "1.5rem" }}>{draftCount}</p>
-            </div>
+        <div className="p-4 flex items-center gap-3">
+          <FileText className="w-5 h-5 text-[#D97706] shrink-0" />
+          <div>
+            <p className="text-xs text-[#64748B]">Drafts</p>
+            <p className="text-xl font-bold font-mono text-[#0F172A]">{draftCount}</p>
           </div>
         </div>
       </div>
@@ -235,8 +278,7 @@ export function ArticlesPage() {
           type="button"
           title="Add Article"
           onClick={openAdd}
-          className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer"
-          style={{ fontSize: "0.875rem" }}
+          className="flex items-center gap-2 px-4 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
         >
           <Plus className="w-4 h-4" />
           Add Article
@@ -244,7 +286,7 @@ export function ArticlesPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
         <table className="w-full">
           <thead>
             <tr className="border-b border-gray-100">
@@ -289,33 +331,36 @@ export function ArticlesPage() {
                     >
                       <Edit2 className="w-4 h-4" />
                     </button>
-                    {deleteConfirm === article.id ? (
-                      <div className="flex items-center gap-1">
+                    {allowDelete &&
+                      (deleteConfirm === article.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(article.id)}
+                            className="px-2 py-1 bg-red-600 text-white rounded-lg cursor-pointer"
+                            style={{ fontSize: "0.7rem" }}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirm(null)}
+                            className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer"
+                            style={{ fontSize: "0.7rem" }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
                         <button
-                          onClick={() => handleDelete(article.id)}
-                          className="px-2 py-1 bg-red-500 text-white rounded-lg cursor-pointer"
-                          style={{ fontSize: "0.7rem" }}
+                          type="button"
+                          title="Delete Article (Super Admin)"
+                          onClick={() => setDeleteConfirm(article.id)}
+                          className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                         >
-                          Confirm
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => setDeleteConfirm(null)}
-                          className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer"
-                          style={{ fontSize: "0.7rem" }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        title="Delete Article"
-                        onClick={() => setDeleteConfirm(article.id)}
-                        className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                      ))}
                   </div>
                 </td>
               </tr>
@@ -334,7 +379,7 @@ export function ArticlesPage() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-gray-800">{editingId ? "Edit Article" : "Add New Article"}</h3>
               <button type="button" onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer" aria-label="Close Modal">
@@ -410,8 +455,7 @@ export function ArticlesPage() {
                 type="button"
                 title="Save Article"
                 onClick={handleSave}
-                className="px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer"
-                style={{ fontSize: "0.875rem" }}
+                className="px-5 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
               >
                 {editingId ? "Save Changes" : "Create Article"}
               </button>

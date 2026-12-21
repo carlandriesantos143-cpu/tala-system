@@ -6,3 +6,9 @@ dev-dist/
 .env
 .env.local
 .env.*.local
+
+dev-dist/
+.clauderules
+AGENTS.md
+GEMINI.md
+figma-system/

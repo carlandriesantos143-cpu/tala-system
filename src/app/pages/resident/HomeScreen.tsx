@@ -1,17 +1,17 @@
 import {
-  Activity,
   FileText,
   Phone,
   AlertTriangle,
   ChevronRight,
-  Hand,
-  Shield,
-  Sparkles,
-  Bell,
   Stethoscope,
+  Lightbulb,
+  WifiOff,
+  Bell,
 } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db } from "../../services/localDB"; // I-check kung tama ang folder path
+import { db } from "../../services/localDB";
+import { MedicalDisclaimer } from "../../components/shared/MedicalDisclaimer";
+import { useLanguage } from "../../context/LanguageContext";
 
 interface HomeScreenProps {
   onStartTriage: () => void;
@@ -21,19 +21,6 @@ interface HomeScreenProps {
   isOnline: boolean;
 }
 
-const CHARCOAL = "#1E293B";
-const MUTED = "#64748B";
-const EMERALD = "#10B981";
-
-const glass: React.CSSProperties = {
-  background: "rgba(255, 255, 255, 0.70)",
-  backdropFilter: "blur(40px) saturate(160%)",
-  WebkitBackdropFilter: "blur(40px) saturate(160%)",
-  border: "1px solid #E2E8F0",
-  boxShadow: "0 6px 24px rgba(15, 23, 42, 0.06)",
-  borderRadius: 28,
-};
-
 export function HomeScreen({
   onStartTriage,
   onArticles,
@@ -41,309 +28,203 @@ export function HomeScreen({
   onEmergency,
   isOnline,
 }: HomeScreenProps) {
+  const { t } = useLanguage();
+
   const hour = new Date().getHours();
   const greeting =
-    hour < 12 ? "Good Morning" : hour < 18 ? "Good Afternoon" : "Good Evening";
+    hour < 12
+      ? t.home.greetingMorning
+      : hour < 18
+        ? t.home.greetingAfternoon
+        : t.home.greetingEvening;
 
-  // 1. Kumukuha ng Alerts gamit ang tamang table name na 'db.alerts'
   const activeAlerts =
     useLiveQuery(
       () =>
         db.alerts
           .filter(
-            (alert) => alert.status === "active" || alert.status === "Active",
+            (alert) =>
+              alert.status.toLowerCase() === "active",
           )
           .toArray(),
       [],
     ) || [];
 
-  // 2. Kumukuha ng Articles gamit ang tamang table name na 'db.articles'
   const articles = useLiveQuery(() => db.articles.limit(5).toArray(), []) || [];
 
   const tipOfTheDay =
     articles.length > 0
       ? articles[new Date().getDate() % articles.length].title
-      : "Wash hands frequently with soap and water for at least 20 seconds.";
+      : t.home.defaultDailyTip;
 
   return (
-    <div
-      className="px-5 py-5 space-y-4 relative"
-      style={{
-        fontFamily: "'Plus Jakarta Sans', sans-serif",
-        color: CHARCOAL,
-      }}
-    >
-      {/* Greeting */}
-      <div
-        className="relative overflow-hidden"
-        style={{
-          borderRadius: 32,
-          padding: "36px 28px",
-          background:
-            "radial-gradient(at 15% 20%, #34d399 0%, transparent 55%), radial-gradient(at 88% 8%, #6ee7b7 0%, transparent 50%), radial-gradient(at 80% 95%, #047857 0%, transparent 60%), radial-gradient(at 8% 92%, #059669 0%, transparent 55%), linear-gradient(135deg, #10b981 0%, #059669 100%)",
-          border: "1px solid rgba(255,255,255,0.4)",
-          boxShadow:
-            "0 40px 80px -20px rgba(16,185,129,0.55), 0 28px 50px -12px rgba(5,150,105,0.45), 0 16px 28px -8px rgba(15,23,42,0.18), 0 4px 10px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.55), inset 0 -10px 30px rgba(2,44,34,0.18), inset 0 0 60px rgba(255,255,255,0.12)",
-        }}
-      >
-        <div className="relative">
-          <p className="text-emerald-100 text-xs font-bold tracking-widest uppercase mb-2">
-            Welcome back
-          </p>
-          <h1 className="text-white text-4xl font-extrabold leading-none tracking-tight">
-            {greeting}
-          </h1>
-          <p className="text-emerald-50/80 text-sm mt-3 font-medium">
-            How can TALA help you today?
-          </p>
-        </div>
-      </div>
+    <div className="px-4 py-5 space-y-5 bg-white">
+      {/* Calm Clinical Greeting */}
+      <section className="space-y-1 pb-4 border-b border-[#E2E8F0]">
+        <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+          {greeting}
+        </h1>
+        <p className="text-sm text-[#475569]">{t.home.prompt}</p>
+      </section>
 
-      {/* Offline banner */}
+      {/* Offline reassurance strip */}
       {!isOnline && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-center gap-3">
-          <div className="bg-amber-100 p-2 rounded-xl shrink-0">
-            <Shield className="w-4 h-4 text-amber-600" />
-          </div>
-          <div>
-            <p
-              className="text-amber-800 font-semibold"
-              style={{ fontSize: "0.8rem" }}
-            >
-              You're Offline
+        <div
+          role="status"
+          className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3.5 py-3 flex items-start gap-2.5"
+        >
+          <WifiOff
+            className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#92400E]">
+              {t.home.offlineNoticeTitle}
             </p>
-            <p className="text-amber-600" style={{ fontSize: "0.7rem" }}>
-              Don't worry — all features work offline
+            <p className="text-xs text-[#92400E]/90 mt-0.5 leading-snug">
+              {t.home.offlineNoticeBody}
             </p>
           </div>
         </div>
       )}
 
-      {/* Dynamic Alert banners (Galing sa localDB) */}
-      {activeAlerts.map((alert) => (
-        <div
-          key={alert.id}
-          className={`${
-            alert.priority === "Critical" || alert.priority === "High"
-              ? "bg-red-50 border-red-200"
-              : "bg-amber-50 border-amber-200"
-          } border rounded-2xl p-3.5 flex items-center gap-3`}
-        >
-          <div
-            className={`${
-              alert.priority === "Critical" || alert.priority === "High"
-                ? "bg-red-100"
-                : "bg-amber-100"
-            } p-2 rounded-xl shrink-0`}
-          >
-            <AlertTriangle
-              className={`w-4 h-4 ${
-                alert.priority === "Critical" || alert.priority === "High"
-                  ? "text-red-600"
-                  : "text-amber-600"
-              }`}
-            />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p
-              className={`font-semibold ${
-                alert.priority === "Critical" || alert.priority === "High"
-                  ? "text-red-800"
-                  : "text-amber-800"
-              }`}
-              style={{ fontSize: "0.82rem" }}
-            >
-              {alert.title}
-            </p>
-            <p
-              className={`${
-                alert.priority === "Critical" || alert.priority === "High"
-                  ? "text-red-600"
-                  : "text-amber-600"
-              }`}
-              style={{ fontSize: "0.7rem" }}
-            >
-              {alert.area || "Barangay Alert"}
-            </p>
-          </div>
-          <Bell
-            className={`w-4 h-4 shrink-0 ${
-              alert.priority === "Critical" || alert.priority === "High"
-                ? "text-red-400"
-                : "text-amber-400"
-            }`}
-          />
-        </div>
-      ))}
-
-      {/* Main CTA — Start Triage */}
+      {/* Primary Action: Start Health Triage */}
       <button
+        type="button"
         onClick={onStartTriage}
-        className="w-full col-span-2 relative overflow-hidden p-5 flex items-center gap-4 cursor-pointer transition-transform hover:scale-[1.01] text-left"
-        style={{
-          background: EMERALD,
-          border: "1px solid rgba(255,255,255,0.4)",
-          borderRadius: 28,
-          boxShadow:
-            "0 12px 32px rgba(16,185,129,0.32), inset 0 1px 0 rgba(255,255,255,0.3)",
-        }}
+        className="w-full min-h-[68px] px-4 py-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white flex items-center gap-3.5 text-left transition-colors duration-150 cursor-pointer"
       >
-        <div
-          className="p-3.5 rounded-2xl relative"
-          style={{
-            background: "rgba(255,255,255,0.22)",
-            border: "1px solid rgba(255,255,255,0.4)",
-          }}
-        >
-          <Stethoscope className="w-7 h-7 text-white" strokeWidth={2.2} />
+        <div className="w-11 h-11 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+          <Stethoscope className="w-6 h-6 text-white" strokeWidth={2} />
         </div>
-        <div className="flex-1 text-left">
-          <p style={{ fontSize: "1.05rem", fontWeight: 700, color: "#fff" }}>
-            Start Health Triage
+        <div className="flex-1 min-w-0">
+          <p className="text-base font-bold leading-snug">
+            {t.home.startTriageTitle}
           </p>
-          <p
-            className="mt-0.5"
-            style={{
-              fontSize: "0.75rem",
-              color: "rgba(255,255,255,0.92)",
-              fontWeight: 500,
-            }}
-          >
-            Get guidance on symptoms step-by-step
+          <p className="text-xs text-white/90 mt-0.5 leading-snug">
+            {t.home.startTriageSub}
           </p>
         </div>
-        <ChevronRight
-          className="w-5 h-5 text-white relative"
-          strokeWidth={2.2}
-        />
+        <ChevronRight className="w-5 h-5 text-white shrink-0" />
       </button>
 
-      {/* Quick actions grid */}
+      {/* Quick Actions (Guides & Local Health Stations) */}
       <div className="grid grid-cols-2 gap-3">
         <button
+          type="button"
           onClick={onArticles}
-          className="p-4 flex flex-col items-start gap-3 cursor-pointer transition-transform hover:scale-[1.02] text-left"
-          style={{ ...glass, minHeight: 140 }}
+          className="min-h-[88px] p-4 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] flex flex-col items-start justify-between gap-2 text-left transition-colors duration-150 cursor-pointer"
         >
-          <div
-            className="p-2.5 rounded-xl"
-            style={{
-              background: "rgba(16,185,129,0.10)",
-              border: "1px solid rgba(16,185,129,0.25)",
-            }}
-          >
-            <FileText
-              className="w-5 h-5"
-              style={{ color: EMERALD }}
-              strokeWidth={2.2}
-            />
-          </div>
-          <div className="mt-auto">
-            <p
-              style={{ fontSize: "0.92rem", fontWeight: 700, color: CHARCOAL }}
-            >
-              Health Articles
+          <FileText className="w-5 h-5 text-[#0F766E]" strokeWidth={2} />
+          <div>
+            <p className="text-sm font-semibold text-[#0F172A] leading-tight">
+              {t.home.guidesTitle}
             </p>
-            <p style={{ fontSize: "0.68rem", color: MUTED }}>Tips & guides</p>
+            <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
+              {t.home.guidesSub}
+            </p>
           </div>
         </button>
 
         <button
+          type="button"
           onClick={onContacts}
-          className="p-4 flex flex-col items-start gap-3 cursor-pointer transition-transform hover:scale-[1.02] text-left"
-          style={{ ...glass, minHeight: 140 }}
+          className="min-h-[88px] p-4 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] flex flex-col items-start justify-between gap-2 text-left transition-colors duration-150 cursor-pointer"
         >
-          <div
-            className="p-2.5 rounded-xl"
-            style={{
-              background: "rgba(16,185,129,0.10)",
-              border: "1px solid rgba(16,185,129,0.25)",
-            }}
-          >
-            <Phone
-              className="w-5 h-5"
-              style={{ color: EMERALD }}
-              strokeWidth={2.2}
-            />
-          </div>
-          <div className="mt-auto">
-            <p
-              style={{ fontSize: "0.92rem", fontWeight: 700, color: CHARCOAL }}
-            >
-              Contacts
+          <Phone className="w-5 h-5 text-[#0F766E]" strokeWidth={2} />
+          <div>
+            <p className="text-sm font-semibold text-[#0F172A] leading-tight">
+              {t.home.contactsTitle}
             </p>
-            <p style={{ fontSize: "0.68rem", color: MUTED }}>
-              Hotlines & hospitals
+            <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
+              {t.home.contactsSub}
             </p>
           </div>
         </button>
       </div>
 
-      {/* Emergency button */}
+      {/* High-Clarity Emergency SOS Action */}
       <button
+        type="button"
         onClick={onEmergency}
-        className="w-full col-span-2 relative overflow-hidden p-4 flex items-center gap-3 cursor-pointer transition-transform hover:scale-[1.01] text-left"
-        style={{
-          background: "rgba(254, 226, 226, 0.65)",
-          backdropFilter: "blur(40px) saturate(160%)",
-          WebkitBackdropFilter: "blur(40px) saturate(160%)",
-          border: "1px solid rgba(248, 113, 113, 0.45)",
-          borderRadius: 28,
-          boxShadow:
-            "0 10px 28px rgba(239, 68, 68, 0.18), inset 0 1px 0 rgba(255,255,255,0.5)",
-        }}
+        className="w-full min-h-[60px] px-4 py-3.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] flex items-center gap-3 text-left transition-colors duration-150 cursor-pointer"
       >
-        <div
-          className="p-2.5 rounded-2xl"
-          style={{
-            background: "#EF4444",
-            boxShadow: "0 4px 14px rgba(239,68,68,0.4)",
-          }}
-        >
-          <AlertTriangle className="w-5 h-5 text-white" strokeWidth={2.4} />
+        <div className="w-10 h-10 rounded-lg bg-[#DC2626] flex items-center justify-center shrink-0">
+          <AlertTriangle className="w-5 h-5 text-white" strokeWidth={2.2} />
         </div>
-        <div className="flex-1">
-          <p style={{ fontSize: "0.95rem", fontWeight: 700, color: "#991B1B" }}>
-            Emergency SOS
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-bold text-[#991B1B] leading-snug">
+            {t.home.emergencyTitle}
           </p>
-          <p style={{ fontSize: "0.72rem", color: "#B91C1C", fontWeight: 500 }}>
-            Tap for immediate help
+          <p className="text-xs text-[#DC2626] leading-snug">
+            {t.home.emergencySub}
           </p>
         </div>
-        <ChevronRight className="w-5 h-5" style={{ color: "#B91C1C" }} />
+        <ChevronRight className="w-5 h-5 text-[#DC2626] shrink-0" />
       </button>
 
-      {/* Dynamic Health tips (Galing sa localDB) */}
-      <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
-        <div className="flex items-center gap-2 mb-2">
-          <Sparkles
-            className="w-4 h-4"
-            style={{ color: EMERALD }}
-            strokeWidth={2.2}
-          />
-          <span
-            style={{ fontSize: "0.82rem", fontWeight: 700, color: CHARCOAL }}
-          >
-            Daily Health Tip
-          </span>
-        </div>
-        <p
-          style={{
-            fontSize: "0.85rem",
-            lineHeight: 1.65,
-            color: "#334155",
-          }}
-        >
-          {tipOfTheDay}
-        </p>
-      </div>
+      {/* Active Advisories (hairline list, no nested card soup) */}
+      {activeAlerts.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2">
+            <Bell className="w-4 h-4 text-[#64748B]" aria-hidden="true" />
+            <h2 className="text-xs font-semibold text-[#0F172A]">
+              {t.home.advisoriesHeading}
+            </h2>
+          </div>
 
-      {/* Privacy note */}
-      <div className="text-center pt-1 pb-2">
-        <p style={{ fontSize: "0.65rem", color: "#94A3B8" }}>
-          TALA does not collect or store any personal data
-        </p>
-      </div>
+          <div className="divide-y divide-[#E2E8F0] border border-[#E2E8F0] rounded-xl overflow-hidden">
+            {activeAlerts.map((alert) => {
+              const high =
+                alert.priority === "Critical" || alert.priority === "High";
+              return (
+                <div
+                  key={alert.id}
+                  className={`p-3.5 border-l-4 ${
+                    high
+                      ? "border-l-[#DC2626] bg-[#FEF2F2]/40"
+                      : "border-l-[#D97706] bg-[#FFFBEB]/40"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#0F172A] leading-snug">
+                      {alert.title}
+                    </p>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                        high
+                          ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
+                          : "bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]"
+                      }`}
+                    >
+                      {alert.priority}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#475569] mt-1 leading-relaxed line-clamp-2">
+                    {alert.description}
+                  </p>
+                  <p className="text-[11px] font-mono text-[#64748B] mt-1.5">
+                    {alert.area || t.home.communityAdvisoryFallback}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Daily Health Tip (calm hairline strip) */}
+      <section className="py-3.5 border-t border-[#E2E8F0] space-y-1.5">
+        <div className="flex items-center gap-2">
+          <Lightbulb className="w-4 h-4 text-[#0F766E]" aria-hidden="true" />
+          <h2 className="text-xs font-semibold text-[#0F172A]">
+            {t.home.dailyTipHeading}
+          </h2>
+        </div>
+        <p className="text-sm text-[#475569] leading-relaxed">{tipOfTheDay}</p>
+      </section>
+
+      <MedicalDisclaimer compact showDemoNote />
     </div>
   );
 }
