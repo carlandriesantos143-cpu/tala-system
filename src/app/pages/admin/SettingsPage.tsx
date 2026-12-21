@@ -37,6 +37,7 @@ import { useConnectivity } from "../../hooks/useConnectivity";
 import { useAuth } from "../../context/AuthContext";
 import { demoSandbox } from "../../services/demoSandbox";
 import { getRoleLabel } from "../../utils/permissions";
+import { TalaLogo } from "../../components/TalaLogo";
 
 interface AccountData {
   name: string;
@@ -1056,18 +1057,8 @@ export function SettingsPage() {
                 description="System version and information"
               />
               <div className="p-6">
-                <div className="flex items-center gap-4 mb-5">
-                  <div className="w-14 h-14 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center overflow-hidden p-1.5">
-                    <img
-                      src="/StarIcon-green.svg"
-                      alt="TALA Logo"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <div>
-                    <h4 className="text-[#0F172A] font-bold text-base">TALA</h4>
-                    <p className="text-[#64748B] text-xs">Offline Health Guide</p>
-                  </div>
+                <div className="mb-5">
+                  <TalaLogo size="lg" subtitle="Offline Health Guide" />
                 </div>
 
                 <div className="grid grid-cols-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl divide-x divide-[#E2E8F0] mb-5">

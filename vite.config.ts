@@ -45,6 +45,12 @@ export default defineConfig({
             type: 'image/png',
             purpose: 'any maskable',
           },
+          {
+            src: '/favicon.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+            purpose: 'any',
+          },
         ],
 
         screenshots: [
@@ -70,6 +76,9 @@ export default defineConfig({
         globIgnores: [
           '**/screenshot-*.png',
           '**/*.ico',
+          '**/StarIcon-green.svg',
+          '**/star-icon.svg',
+          '**/tala-logo.svg',
           '**/dev-dist/**',
           '**/admin-charts-*.js',
           '**/AdminLayout-*.js',

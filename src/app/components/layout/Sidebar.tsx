@@ -10,7 +10,7 @@ import {
   ScrollText,
   ShieldCheck,
 } from "lucide-react";
-import icon from "@/assets/icons/Star-green.svg";
+import { TalaLogo } from "../TalaLogo";
 import { useAuth } from "../../context/AuthContext";
 import {
   canManageUsers,
@@ -57,18 +57,8 @@ export function Sidebar({ active, onNavigate }: SidebarProps) {
 
   return (
     <aside className="w-64 bg-white border-r border-[#E2E8F0] flex flex-col h-full shrink-0">
-      <div className="p-6 flex items-center gap-3 border-b border-[#E2E8F0]">
-        <div className="w-10 h-10 overflow-hidden shrink-0">
-          <img src={icon} alt="TALA logo" />
-        </div>
-        <div className="min-w-0">
-          <h1 className="text-[#0F766E] font-bold text-lg leading-tight">
-            TALA
-          </h1>
-          <p className="text-[#64748B] text-[11px] truncate">
-            Offline Health Guide
-          </p>
-        </div>
+      <div className="px-5 py-4 border-b border-[#E2E8F0]">
+        <TalaLogo size="md" subtitle="Offline Health Guide" />
       </div>
 
       <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">

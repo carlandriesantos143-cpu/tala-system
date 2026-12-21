@@ -15,7 +15,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useSandboxUnlocked } from "../hooks/useConnectivity";
 import type { UserRole } from "../utils/permissions";
-import logo from "/StarIcon-green.svg";
+import { TalaLogo } from "../components/TalaLogo";
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -82,16 +82,12 @@ const handleSubmit = async (e: React.FormEvent) => {
         {/* Login panel */}
         <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
           {/* Header */}
-          <div className="px-8 pt-8 pb-6 text-center border-b border-[#E2E8F0]">
-            <img
-              src={logo}
-              alt="TALA emblem"
-              className="w-12 h-12 mx-auto mb-3"
-            />
-            <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-              TALA Staff Portal
+          <div className="px-8 pt-8 pb-6 flex flex-col items-center text-center border-b border-[#E2E8F0]">
+            <TalaLogo size="lg" subtitle="Offline Health Guide" />
+            <h1 className="text-base font-semibold text-[#0F172A] mt-4">
+              Staff Portal
             </h1>
-            <p className="text-sm text-[#475569] mt-1">
+            <p className="text-xs text-[#475569] mt-0.5">
               Authorized Health Staff Sign In
             </p>
           </div>

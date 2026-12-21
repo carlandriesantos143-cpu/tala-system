@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/app/utils/supabase/client";
 import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
+import { TALA_STAR_PATH } from "@/app/components/TalaLogo";
 import {
   BarChart,
   Bar,
@@ -277,10 +278,10 @@ export function AnalyticsPage() {
   *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   @page{size:A4;margin:16mm 14mm;}
   body{font-family:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0F172A;margin:0;background:#fff;}
-  .head{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:14px;border-bottom:2px solid #10B981;}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:14px;border-bottom:2px solid #0F766E;}
   .brand{display:flex;align-items:center;gap:10px;}
-  .logo{width:34px;height:34px;border-radius:10px;background:#10B981;display:flex;align-items:center;justify-content:center;}
-  .brand h1{font-size:18px;font-weight:800;letter-spacing:.14em;margin:0;color:#1E293B;}
+  .logo{width:34px;height:34px;border-radius:8px;background:#0F766E;display:flex;align-items:center;justify-content:center;}
+  .brand h1{font-size:18px;font-weight:800;letter-spacing:-.02em;margin:0;color:#0F766E;}
   .brand p{margin:2px 0 0;font-size:11px;color:#64748B;font-weight:500;}
   .meta{text-align:right;font-size:10.5px;color:#64748B;line-height:1.5;}
   .range{display:inline-block;margin-top:5px;padding:3px 10px;border-radius:999px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.28);color:#059669;font-weight:700;font-size:10px;}
@@ -303,7 +304,7 @@ export function AnalyticsPage() {
 </style></head><body>
   <div class="head">
     <div class="brand">
-      <div class="logo"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z" fill="#fff"/></svg></div>
+      <div class="logo"><svg width="22" height="22" viewBox="0 0 40 40" fill="none"><path d="${TALA_STAR_PATH}" fill="#FFFFFF"/></svg></div>
       <div><h1>TALA</h1><p>Triage Analytics Report</p></div>
     </div>
     <div class="meta">Generated: ${esc(generated)}<br/>${isDemoMode ? "Sandbox Preview" : "TALA Offline Health Guide"}<br/><span class="range">${esc(range)}</span></div>

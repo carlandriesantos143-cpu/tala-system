@@ -3,13 +3,12 @@ import { ArrowRight, ShieldCheck, WifiOff, CloudOff } from "lucide-react";
 import { toast } from "sonner";
 import { MedicalDisclaimer } from "../components/shared/MedicalDisclaimer";
 import { LanguageToggle } from "../components/shared/LanguageToggle";
+import { TalaLogo } from "../components/TalaLogo";
 import { useLanguage } from "../context/LanguageContext";
 import {
   useOfflineStatus,
   useSandboxUnlocked,
 } from "../hooks/useConnectivity";
-
-const logo = "/StarIcon-green.svg";
 
 export function LandingPage() {
   const navigate = useNavigate();
@@ -36,17 +35,7 @@ export function LandingPage() {
   return (
     <main className="w-full max-w-md min-h-dvh mx-auto px-5 py-6 bg-white flex flex-col justify-between">
       <header className="flex items-center justify-between gap-2 pb-4 border-b border-[#E2E8F0]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img src={logo} alt="TALA emblem" className="w-8 h-8 shrink-0" />
-          <div className="leading-tight min-w-0">
-            <span className="text-base font-bold tracking-tight text-[#0F172A] block">
-              TALA
-            </span>
-            <span className="text-[11px] font-mono text-[#64748B] block truncate">
-              {t.common.appSubtitle}
-            </span>
-          </div>
-        </div>
+        <TalaLogo size="md" subtitle={t.common.appSubtitle} />
         <LanguageToggle />
       </header>
 

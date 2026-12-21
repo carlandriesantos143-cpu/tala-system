@@ -7,6 +7,7 @@ import { EmergencyScreen } from "../../pages/resident/EmergencyScreen";
 import { MobileArticles } from "../../pages/resident/MobileArticles";
 import { MobileContacts } from "../../pages/resident/MobileContacts";
 import { LanguageToggle } from "../shared/LanguageToggle";
+import { TalaLogo } from "../TalaLogo";
 import {
   LAST_SYNC_KEY,
   SYNCED_EVENT,
@@ -24,7 +25,6 @@ import {
   AlertTriangle,
   Wifi,
   WifiOff,
-  Cross,
   CloudOff,
 } from "lucide-react";
 
@@ -133,19 +133,10 @@ export function MobileLayout() {
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="flex items-center gap-2 min-h-[44px] min-w-0 cursor-pointer text-left"
+          aria-label="TALA Home"
+          className="flex items-center min-h-[44px] min-w-0 cursor-pointer text-left"
         >
-          <div className="w-8 h-8 rounded-lg bg-[#0F766E] flex items-center justify-center shrink-0">
-            <Cross className="w-4 h-4 text-white" strokeWidth={2.4} />
-          </div>
-          <div className="leading-tight min-w-0">
-            <span className="font-bold text-sm tracking-wide text-[#0F172A] block truncate">
-              TALA
-            </span>
-            <span className="text-[11px] text-[#64748B] block truncate">
-              {t.common.appSubtitle}
-            </span>
-          </div>
+          <TalaLogo size="sm" subtitle={t.common.appSubtitle} />
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
