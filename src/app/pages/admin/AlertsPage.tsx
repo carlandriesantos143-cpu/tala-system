@@ -32,18 +32,32 @@ const emptyForm: AlertForm = {
   source: "",
 };
 
-const priorityColors: Record<Priority, { bg: string; text: string; icon: any }> = {
-  Critical: { bg: "bg-red-50", text: "text-red-700", icon: AlertTriangle },
-  High: { bg: "bg-orange-50", text: "text-orange-700", icon: Bell },
-  Medium: { bg: "bg-amber-50", text: "text-amber-700", icon: AlertCircle },
-  Low: { bg: "bg-blue-50", text: "text-blue-700", icon: Info },
+const priorityColors: Record<Priority, { bg: string; text: string; icon: typeof Bell }> = {
+  Critical: { bg: "bg-[#FEF2F2]", text: "text-[#DC2626]", icon: AlertTriangle },
+  High: { bg: "bg-[#FFFBEB]", text: "text-[#D97706]", icon: Bell },
+  Medium: { bg: "bg-[#FFFBEB]", text: "text-[#D97706]", icon: AlertCircle },
+  Low: { bg: "bg-[#F8FAFC]", text: "text-[#475569]", icon: Info },
 };
 
 const statusColors: Record<AlertStatus, { bg: string; text: string; dot: string }> = {
-  Active: { bg: "bg-emerald-50", text: "text-emerald-700", dot: "bg-emerald-500" },
-  Resolved: { bg: "bg-gray-100", text: "text-gray-600", dot: "bg-gray-400" },
-  Monitoring: { bg: "bg-blue-50", text: "text-blue-700", dot: "bg-blue-500" },
+  Active: { bg: "bg-[#F0FDF4]", text: "text-[#15803D]", dot: "bg-[#15803D]" },
+  Resolved: { bg: "bg-[#F8FAFC]", text: "text-[#64748B]", dot: "bg-[#64748B]" },
+  Monitoring: { bg: "bg-[#FFFBEB]", text: "text-[#D97706]", dot: "bg-[#D97706]" },
 };
+
+function getPriorityConfig(priority: string | null | undefined) {
+  if (priority && priority in priorityColors) {
+    return priorityColors[priority as Priority];
+  }
+  return priorityColors.Medium;
+}
+
+function getStatusConfig(status: string | null | undefined) {
+  if (status && status in statusColors) {
+    return statusColors[status as AlertStatus];
+  }
+  return statusColors.Active;
+}
 
 export function AlertsPage() {
   const { user, role, isDemoMode } = useAuth();
@@ -57,6 +71,7 @@ export function AlertsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<AlertForm>(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     void fetchAlerts();
@@ -85,7 +100,10 @@ export function AlertsPage() {
   };
 
   const filtered = alerts.filter((a) => {
-    const matchSearch = a.title.toLowerCase().includes(search.toLowerCase()) || a.area.toLowerCase().includes(search.toLowerCase());
+    const q = search.toLowerCase();
+    const matchSearch =
+      (a.title ?? "").toLowerCase().includes(q) ||
+      (a.area ?? "").toLowerCase().includes(q);
     const matchPriority = filterPriority === "All" || a.priority === filterPriority;
     return matchSearch && matchPriority;
   });
@@ -115,38 +133,65 @@ export function AlertsPage() {
       toast.error("Title and description are required.");
       return;
     }
+    if (saving) return;
     setSaving(true);
 
-    if (isDemoMode && user) {
-      demoSandbox.saveAlert(form, editingId, {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-      });
-      await fetchAlerts();
-      setShowModal(false);
-      toast.success(
-        editingId
-          ? "Alert updated in Demo Sandbox."
-          : "Alert published in Demo Sandbox.",
-      );
-      setSaving(false);
-      return;
-    }
+    try {
+      if (isDemoMode) {
+        if (!user) {
+          toast.error("You must be signed in to save.");
+          return;
+        }
+        demoSandbox.saveAlert(form, editingId, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        await fetchAlerts();
+        setShowModal(false);
+        toast.success(
+          editingId
+            ? "Alert updated in Demo Sandbox."
+            : "Alert published in Demo Sandbox.",
+        );
+        return;
+      }
 
-    const { error } = editingId
-      ? await supabase.from("health_alerts").update(form).eq("id", editingId)
-      : await supabase.from("health_alerts").insert([form]);
+      if (editingId) {
+        const { data: updatedRows, error } = await supabase
+          .from("health_alerts")
+          .update(form)
+          .eq("id", editingId)
+          .select("id");
 
-    if (error) {
-      console.error("Error saving alert:", error);
-      toast.error(`Failed to save alert: ${error.message}`);
-    } else {
+        if (error) throw error;
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(
+            "Update was rejected by database permissions or the alert no longer exists.",
+          );
+        }
+      } else {
+        const { data: insertedRows, error } = await supabase
+          .from("health_alerts")
+          .insert([form])
+          .select("id");
+
+        if (error) throw error;
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error("Insert was rejected by database permissions.");
+        }
+      }
+
       await fetchAlerts();
       setShowModal(false);
       toast.success(editingId ? "Alert updated." : "Alert published.");
+    } catch (error: unknown) {
+      console.error("Error saving alert:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to save alert: ${msg}`);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleDelete = async (id: string) => {
@@ -155,28 +200,45 @@ export function AlertsPage() {
       setDeleteConfirm(null);
       return;
     }
+    if (deletingId) return;
 
-    if (isDemoMode) {
-      demoSandbox.deleteAlert(id, {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-      });
-      await fetchAlerts();
-      toast.success("Alert deleted from Demo Sandbox.");
-      setDeleteConfirm(null);
-      return;
-    }
+    setDeletingId(id);
+    try {
+      if (isDemoMode) {
+        demoSandbox.deleteAlert(id, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        await fetchAlerts();
+        toast.success("Alert deleted from Demo Sandbox.");
+        setDeleteConfirm(null);
+        return;
+      }
 
-    const { error } = await supabase.from("health_alerts").delete().eq("id", id);
-    if (error) {
-      console.error("Error deleting alert:", error);
-      toast.error(`Failed to delete alert: ${error.message}`);
-    } else {
+      const { data: deletedRows, error } = await supabase
+        .from("health_alerts")
+        .delete()
+        .eq("id", id)
+        .select("id");
+
+      if (error) throw error;
+      if (!deletedRows || deletedRows.length === 0) {
+        throw new Error(
+          "Delete was rejected by database permissions or the alert no longer exists.",
+        );
+      }
+
       await fetchAlerts();
       toast.success("Alert deleted.");
+      setDeleteConfirm(null);
+    } catch (error: unknown) {
+      console.error("Error deleting alert:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to delete alert: ${msg}`);
+    } finally {
+      setDeletingId(null);
     }
-    setDeleteConfirm(null);
   };
 
   const activeCount = alerts.filter((a) => a.status === "Active").length;
@@ -236,12 +298,12 @@ export function AlertsPage() {
           </div>
         ) : (
           filtered.map((alert) => {
-            const priorityConfig = priorityColors[alert.priority];
-            const statusConfig = statusColors[alert.status];
+            const priorityConfig = getPriorityConfig(alert.priority);
+            const statusConfig = getStatusConfig(alert.status);
             const PriorityIcon = priorityConfig.icon;
 
             return (
-              <div key={alert.id} className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:border-gray-200 transition-colors">
+              <div key={alert.id} className="bg-white rounded-xl p-6 border border-[#E2E8F0] transition-colors">
                 <div className="flex gap-6">
                   <div className={`${priorityConfig.bg} p-4 rounded-2xl h-fit`}><PriorityIcon className={`w-6 h-6 ${priorityConfig.text}`} /></div>
                   <div className="flex-1 space-y-4">
@@ -261,8 +323,27 @@ export function AlertsPage() {
                         {allowDelete &&
                           (deleteConfirm === alert.id ? (
                             <div className="flex items-center gap-1">
-                              <button type="button" onClick={() => handleDelete(alert.id)} className="px-2 py-1 bg-red-600 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Confirm</button>
-                              <button type="button" onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Cancel</button>
+                              <button
+                                type="button"
+                                disabled={deletingId === alert.id}
+                                onClick={() => void handleDelete(alert.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-[#DC2626] text-white rounded-lg cursor-pointer disabled:opacity-60"
+                                style={{ fontSize: "0.7rem" }}
+                              >
+                                {deletingId === alert.id && (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                )}
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingId === alert.id}
+                                onClick={() => setDeleteConfirm(null)}
+                                className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer disabled:opacity-60"
+                                style={{ fontSize: "0.7rem" }}
+                              >
+                                Cancel
+                              </button>
                             </div>
                           ) : (
                             <button type="button" onClick={() => setDeleteConfirm(alert.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Delete Alert (Super Admin)"><Trash2 className="w-4 h-4" /></button>
@@ -284,8 +365,16 @@ export function AlertsPage() {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50 p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-xl p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50 p-4"
+          onClick={() => !saving && setShowModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-gray-800">{editingId ? "Edit Alert" : "Create New Alert"}</h3>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer" title="Close"><X className="w-5 h-5 text-gray-400" /></button>

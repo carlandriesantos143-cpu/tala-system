@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie";
+import type { PersonalContactLabel } from "../utils/personalContacts";
 
 export interface LocalArticle {
   id: string;
@@ -18,8 +19,6 @@ export interface LocalAlert {
   status: string;
   area: string;
   source: string;
-  // Ang admin form ay nagsu-store ng `date`; ang DB ay maaaring may `created_at` din.
-  // Optional pareho para tumugma sa totoong shape ng data mula Supabase.
   date?: string;
   created_at?: string;
 }
@@ -41,11 +40,9 @@ export interface LocalTriageConfig {
   updated_at: string;
 }
 
-// Nakapila na anonymous triage session na hindi pa naipapadala sa Supabase
-// (hal. offline nang matapos ang triage). Ipapadala pagbalik ng internet.
-// Walang PII — pareho ng shape ng `triage_sessions` insert.
+// Offline-durable anonymous triage session outbox (zero PII).
 export interface PendingTriageSession {
-  id?: number; // auto-increment local key (Dexie ang bahala)
+  id?: number;
   urgency_result: string | null;
   age_group: string | null;
   user_type: string | null;
@@ -53,7 +50,16 @@ export interface PendingTriageSession {
   flagged_clusters: string[];
   completed: boolean;
   is_offline: boolean;
-  created_at: string; // ISO — kung KAILAN talaga naganap ang session (hindi flush time)
+  created_at: string;
+}
+
+// Device-only personal emergency/clinic contacts (RA 10173: NEVER synced to any server).
+export interface PersonalContact {
+  id?: number;
+  name: string;
+  phone: string;
+  label: PersonalContactLabel;
+  createdAt: string;
 }
 
 class TALADatabase extends Dexie {
@@ -62,22 +68,32 @@ class TALADatabase extends Dexie {
   contacts!: Table<LocalContact>;
   triageConfig!: Table<LocalTriageConfig>;
   pendingSessions!: Table<PendingTriageSession>;
+  personalContacts!: Table<PersonalContact>;
 
   constructor() {
     super("tala_db");
     this.version(1).stores({
-      articles:    "id, status, category",
-      alerts:      "id, status, priority",
-      contacts:    "id, status, type",
+      articles: "id, status, category",
+      alerts: "id, status, priority",
+      contacts: "id, status, type",
       triageConfig: "id",
     });
-    // v2: idinagdag ang outbox para sa offline triage sessions.
+    // v2: offline triage session outbox
     this.version(2).stores({
-      articles:    "id, status, category",
-      alerts:      "id, status, priority",
-      contacts:    "id, status, type",
+      articles: "id, status, category",
+      alerts: "id, status, priority",
+      contacts: "id, status, type",
       triageConfig: "id",
       pendingSessions: "++id, created_at",
+    });
+    // v3: device-only personal local contacts (zero server sync)
+    this.version(3).stores({
+      articles: "id, status, category",
+      alerts: "id, status, priority",
+      contacts: "id, status, type",
+      triageConfig: "id",
+      pendingSessions: "++id, created_at",
+      personalContacts: "++id, name, phone, label, createdAt",
     });
   }
 }

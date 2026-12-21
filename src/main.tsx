@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "./app/App.tsx";
 import "./styles/index.css";
+import { syncSandboxFromUrl } from "./app/utils/sandboxGate";
 import {
   checkRealConnectivity,
   fetchAndStore,
@@ -8,6 +9,9 @@ import {
   seedFallbackIfEmpty,
   selfRepair,
 } from "./app/services/syncService";
+
+// 0. Sync optional `?sandbox=1` / `?sandbox=0` query gate before rendering
+syncSandboxFromUrl();
 
 // 1. Render the React application immediately
 createRoot(document.getElementById("root")!).render(<App />);

@@ -14,8 +14,8 @@ import { NATIONAL_EMERGENCY_NUMBER } from "./emergency";
  * offline open (or after storage eviction while offline). Replaced atomically
  * with live server data on the next successful Supabase sync.
  *
- * Content is limited to verifiable general public health guidance
- * (DOH / Philippine Red Cross / WHO / NDRRMC) plus clearly labeled demo placeholders.
+ * Contains verifiable general Philippine public health guidance
+ * (DOH / Philippine Red Cross / WHO / NDRRMC) and real nationwide PH hotlines.
  */
 const SEED_TIMESTAMP = "2026-01-01T00:00:00.000Z";
 
@@ -99,7 +99,7 @@ export const FALLBACK_CONTACTS: LocalContact[] = [
   {
     id: "seed-contact-redcross",
     name: "Philippine Red Cross",
-    role: "Ambulance, blood, and disaster response",
+    role: "Ambulance, blood, and disaster response (24/7)",
     facility: "Philippine Red Cross Hotline",
     phone: "143",
     location: "Nationwide",
@@ -109,12 +109,12 @@ export const FALLBACK_CONTACTS: LocalContact[] = [
   {
     id: "seed-contact-ndrrmc",
     name: "NDRRMC Operations Center",
-    role: "National disaster risk reduction and response",
+    role: "National disaster risk reduction and response (24/7)",
     facility: "NDRRMC",
     phone: "(02) 8911-5061",
     location: "Nationwide",
     status: "Active",
-    type: "Government",
+    type: "Emergency",
   },
   {
     id: "seed-contact-doh",
@@ -127,26 +127,56 @@ export const FALLBACK_CONTACTS: LocalContact[] = [
     type: "Government",
   },
   {
-    id: "seed-contact-demo-station",
-    name: "Community Health Station (Demo)",
-    role: "Sample local health station directory entry",
-    facility: "Demo Environment Placeholder",
-    phone: "(02) 8000-0100",
-    location: "Demo Community",
+    id: "seed-contact-bfp",
+    name: "Bureau of Fire Protection",
+    role: "National fire suppression and rescue (24/7)",
+    facility: "BFP National Headquarters",
+    phone: "(02) 8426-0219",
+    location: "Nationwide",
     status: "Active",
-    type: "Health Center",
+    type: "Emergency",
+  },
+  {
+    id: "seed-contact-ncmh",
+    name: "NCMH Mental Health Crisis Hotline",
+    role: "24/7 crisis support and mental health assistance",
+    facility: "National Center for Mental Health",
+    phone: "1553",
+    location: "Nationwide",
+    status: "Active",
+    type: "Emergency",
+  },
+  {
+    id: "seed-contact-pcg",
+    name: "Philippine Coast Guard (Flood & Rescue)",
+    role: "Maritime, typhoon flood search and rescue (24/7)",
+    facility: "Philippine Coast Guard Action Center",
+    phone: "(02) 8527-8481",
+    location: "Nationwide",
+    status: "Active",
+    type: "Emergency",
+  },
+  {
+    id: "seed-contact-pgh-poison",
+    name: "UP-PGH National Poison Management Center",
+    role: "24/7 poisoning and toxic exposure emergency line",
+    facility: "UP Philippine General Hospital",
+    phone: "(02) 8524-1078",
+    location: "Nationwide",
+    status: "Active",
+    type: "Hospital",
   },
 ];
 
 export const FALLBACK_ALERTS: LocalAlert[] = [
   {
     id: "seed-alert-rainy-advisory",
-    title: "Rainy Season & Flood Preparedness (Sample Advisory)",
+    title: "Rainy Season & Flood Health Preparedness",
     description:
       "Avoid wading in floodwater to reduce leptospirosis risk, boil drinking water during service interruptions, and keep emergency numbers saved offline.",
     priority: "Medium",
     status: "Active",
-    area: "Demo Community",
+    area: "Nationwide",
     source: "Public Health Reference (DOH / NDRRMC)",
     date: "2026-01-01",
     created_at: SEED_TIMESTAMP,

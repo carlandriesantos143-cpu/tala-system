@@ -1,7 +1,16 @@
-import { AlertTriangle, Phone, ArrowLeft, Shield, ChevronRight } from "lucide-react";
+import {
+  AlertTriangle,
+  Phone,
+  ArrowLeft,
+  Shield,
+  ChevronRight,
+  Lock,
+} from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../../services/localDB";
 import { NATIONAL_EMERGENCY_NUMBER } from "../../constants/emergency";
+import { FALLBACK_CONTACTS } from "../../constants/fallbackSeed";
+import { sanitizeDialNumber } from "../../utils/personalContacts";
 import { useLanguage } from "../../context/LanguageContext";
 
 interface EmergencyScreenProps {
@@ -9,42 +18,27 @@ interface EmergencyScreenProps {
   onContacts?: () => void;
 }
 
-const nationalHotlines = [
-  {
-    name: "Philippine Red Cross",
-    number: "143",
-    description: "Ambulance, blood, and disaster response",
-    type: "Emergency",
-  },
-  {
-    name: "NDRRMC Operations Center",
-    number: "(02) 8911-5061",
-    description: "National disaster coordination",
-    type: "Disaster",
-  },
-  {
-    name: "DOH Public Health Hotline",
-    number: "(02) 8651-7800",
-    description: "Department of Health inquiries",
-    type: "Health",
-  },
-  {
-    name: "Bureau of Fire Protection",
-    number: "(02) 8426-0219",
-    description: "Fire & rescue assistance",
-    type: "Fire",
-  },
-];
+const NATIONWIDE_HOTLINES = FALLBACK_CONTACTS.filter(
+  (c) => c.phone !== NATIONAL_EMERGENCY_NUMBER,
+);
+const NATIONWIDE_SEED_IDS = new Set(FALLBACK_CONTACTS.map((c) => c.id));
 
 export function EmergencyScreen({ onBack, onContacts }: EmergencyScreenProps) {
   const { t } = useLanguage();
 
-  const localStations =
+  const personalContacts =
+    useLiveQuery(
+      () => db.personalContacts.orderBy("createdAt").reverse().toArray(),
+      [],
+    ) || [];
+
+  const syncedFacilities =
     useLiveQuery(
       () =>
         db.contacts
           .filter(
             (c) =>
+              !NATIONWIDE_SEED_IDS.has(c.id) &&
               (!c.status || c.status.toLowerCase() === "active") &&
               (c.type === "Health Center" || c.type === "Hospital"),
           )
@@ -93,68 +87,141 @@ export function EmergencyScreen({ onBack, onContacts }: EmergencyScreenProps) {
       </div>
 
       <div className="px-4 py-5 space-y-6">
-        {/* National 24/7 Hotlines (flat hairline rows) */}
+        {/* Device-Only Personal Local Contacts (1-Tap Dialing Offline) */}
         <section className="space-y-2">
-          <h2 className="text-xs font-semibold text-[#0F172A]">
-            {t.emergency.nationalHotlinesHeading}
-          </h2>
-          <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
-            {nationalHotlines.map((contact) => (
-              <div
-                key={contact.name}
-                className="py-3 flex items-center justify-between gap-3"
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-semibold text-[#0F172A]">
+                {t.emergency.personalContactsHeading}
+              </h2>
+              <p className="text-[11px] text-[#64748B] flex items-center gap-1 mt-0.5">
+                <Lock className="w-3 h-3 text-[#0F766E] shrink-0" aria-hidden="true" />
+                <span>{t.contacts.localContacts.privacyNote}</span>
+              </p>
+            </div>
+            {onContacts && (
+              <button
+                type="button"
+                onClick={onContacts}
+                className="min-h-[44px] px-2 text-xs font-semibold text-[#0F766E] hover:text-[#115E59] inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
               >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <p className="text-sm font-semibold text-[#0F172A]">
-                      {contact.name}
-                    </p>
-                    <span className="px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] font-mono text-[10px] font-semibold">
-                      {t.common.open247}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#64748B] mt-0.5">
-                    {contact.description}
-                  </p>
-                  <p className="text-xs font-mono font-semibold text-[#0F172A] mt-0.5">
-                    {contact.number}
-                  </p>
-                </div>
+                <span>{t.emergency.manageLocalContacts}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-                <a
-                  href={`tel:${contact.number.replace(/[^0-9+]/g, "")}`}
-                  aria-label={`${t.common.callNow} ${contact.name}`}
-                  className="min-w-[48px] min-h-[48px] px-3.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150"
+          {personalContacts.length > 0 ? (
+            <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+              {personalContacts.map((item) => (
+                <div
+                  key={item.id ?? `${item.name}-${item.createdAt}`}
+                  className="py-3 flex items-center justify-between gap-3"
                 >
-                  <Phone className="w-4 h-4" />
-                  <span>{t.common.callNow}</span>
-                </a>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="text-sm font-semibold text-[#0F172A] truncate">
+                        {item.name}
+                      </p>
+                      <span className="px-1.5 py-0.5 rounded bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] text-[10px] font-semibold">
+                        {t.contacts.localContacts.labelNames[item.label]}
+                      </span>
+                    </div>
+                    <p className="text-xs font-mono font-semibold text-[#0F172A] mt-0.5">
+                      {item.phone}
+                    </p>
+                  </div>
+                  <a
+                    href={`tel:${sanitizeDialNumber(item.phone)}`}
+                    aria-label={`${t.common.callNow} ${item.name}`}
+                    className="min-w-[48px] min-h-[48px] px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150"
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>{t.common.callNow}</span>
+                  </a>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="px-3.5 py-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+              <p className="text-xs text-[#475569] leading-relaxed">
+                {t.emergency.noPersonalContactsHint}
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* Verified Nationwide PH Emergency Hotlines (flat hairline rows) */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-[#0F172A]">
+              {t.emergency.nationalHotlinesHeading}
+            </h2>
+            {onContacts && (
+              <button
+                type="button"
+                onClick={onContacts}
+                className="text-xs font-semibold text-[#0F766E] hover:text-[#115E59] inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <span>{t.emergency.viewAllContacts}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+            {NATIONWIDE_HOTLINES.map((contact) => {
+              const is247 = contact.role.includes("24/7");
+              const isEmergency = contact.type === "Emergency";
+              return (
+                <div
+                  key={contact.id}
+                  className="py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="text-sm font-semibold text-[#0F172A]">
+                        {contact.name}
+                      </p>
+                      {is247 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] font-mono text-[10px] font-semibold">
+                          {t.common.open247}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      {contact.role}
+                    </p>
+                    <p className="text-xs font-mono font-semibold text-[#0F172A] mt-0.5">
+                      {contact.phone}
+                    </p>
+                  </div>
+
+                  <a
+                    href={`tel:${sanitizeDialNumber(contact.phone)}`}
+                    aria-label={`${t.common.callNow} ${contact.name}`}
+                    className={`min-w-[48px] min-h-[48px] px-3.5 rounded-lg text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 ${
+                      isEmergency
+                        ? "bg-[#DC2626] hover:bg-[#B91C1C]"
+                        : "bg-[#0F766E] hover:bg-[#115E59]"
+                    }`}
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>{t.common.callNow}</span>
+                  </a>
+                </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* Saved Local Health Stations from IndexedDB */}
-        {localStations.length > 0 && (
+        {/* Additional Synced Local Health Facilities from Supabase (when configured) */}
+        {syncedFacilities.length > 0 && (
           <section className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-[#0F172A]">
-                {t.emergency.localDirectoryHeading}
-              </h2>
-              {onContacts && (
-                <button
-                  type="button"
-                  onClick={onContacts}
-                  className="text-xs font-semibold text-[#0F766E] hover:text-[#115E59] inline-flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>{t.emergency.viewAllContacts}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
+            <h2 className="text-xs font-semibold text-[#0F172A]">
+              {t.emergency.localDirectoryHeading}
+            </h2>
             <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
-              {localStations.slice(0, 3).map((station) => (
+              {syncedFacilities.slice(0, 3).map((station) => (
                 <div
                   key={station.id}
                   className="py-3 flex items-center justify-between gap-3"
@@ -171,7 +238,7 @@ export function EmergencyScreen({ onBack, onContacts }: EmergencyScreenProps) {
                     </p>
                   </div>
                   <a
-                    href={`tel:${station.phone.replace(/[^0-9+]/g, "")}`}
+                    href={`tel:${sanitizeDialNumber(station.phone)}`}
                     aria-label={`${t.common.callNow} ${station.name}`}
                     className="min-w-[48px] min-h-[48px] px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150"
                   >

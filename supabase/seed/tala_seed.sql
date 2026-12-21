@@ -1,20 +1,21 @@
 -- ============================================================
--- TALA 2.0 — Generic Community Health PWA Demo Seed Data
+-- TALA 2.0 — Barangay-Neutral Philippine Health Guide Seed Data
 -- ------------------------------------------------------------
 -- Replaces existing rows in: health_articles, emergency_contacts,
 -- health_alerts, triage_config. Safe to run in Supabase SQL Editor
--- for a clean Demo Environment with zero official LGU claims.
+-- with verifiable public health references and nationwide PH hotlines.
 --
 -- SAFETY: TALA provides general public health guidance only and is
 -- not a substitute for professional medical diagnosis or emergency care.
 --
 -- Sources: WHO; Department of Health (PH) public advisories (Dengue 5S,
--- IMCI, NTP/DOTS, EPI, Pinggang Pinoy); Philippine Red Cross; NDRRMC.
+-- IMCI, NTP/DOTS, EPI, Pinggang Pinoy); Philippine Red Cross; NDRRMC;
+-- NCMH; Philippine Coast Guard; UP-PGH Poison Control.
 -- ============================================================
 
 BEGIN;
 
--- 1) Clear existing demo content ---------------------------------
+-- 1) Clear existing seeded content -------------------------------
 DELETE FROM health_articles;
 DELETE FROM emergency_contacts;
 DELETE FROM health_alerts;
@@ -86,7 +87,7 @@ Daily habits: Reduce salt and processed food, eat more vegetables and fruit, sta
 
 Seek emergency care for very high blood pressure accompanied by severe headache, chest pain, blurred vision, or one-sided weakness.
 
-Reference: WHO / DOH Hypertension public guidance.', 'Chronic'),
+Reference: WHO / DOH Hypertension public guidance.', 'Chronic Care'),
   ('Tuberculosis (TB): Know the Signs', 'Tuberculosis (TB) is a curable bacterial infection affecting the lungs. Suspect TB for a cough lasting 2 weeks or longer, especially with coughing up blood, chest pain, weight loss, night sweats, or persistent fever.
 
 Early screening (sputum testing and chest X-ray) and completing the full prescribed treatment course protect both the patient and household contacts.
@@ -113,21 +114,22 @@ Reference: FNRI / DOH Nutritional Guidelines.', 'Nutrition'),
 Reference: WHO Safe Motherhood guidance.', 'First Aid')
 ) AS v(title, content, category);
 
--- 3) Emergency contacts (National PH hotlines + Demo station) ----
+-- 3) Emergency contacts (Real nationwide PH hotlines) ------------
 INSERT INTO emergency_contacts (name, role, facility, phone, location, status, type) VALUES
   ('National Emergency Hotline', 'Police, fire, and medical dispatch (24/7)', 'Unified 911 Philippines', '911', 'Nationwide', 'Active', 'Emergency'),
-  ('Philippine Red Cross', 'Blood, ambulance, and disaster response', 'Philippine Red Cross Hotline', '143', 'Nationwide', 'Active', 'Emergency'),
-  ('NDRRMC Operations Center', 'National disaster response and coordination', 'NDRRMC', '(02) 8911-5061', 'Nationwide', 'Active', 'Government'),
+  ('Philippine Red Cross', 'Blood, ambulance, and disaster response (24/7)', 'Philippine Red Cross Hotline', '143', 'Nationwide', 'Active', 'Emergency'),
+  ('NDRRMC Operations Center', 'National disaster response and coordination (24/7)', 'NDRRMC', '(02) 8911-5061', 'Nationwide', 'Active', 'Emergency'),
   ('DOH Public Health Hotline', 'General public health inquiries', 'Department of Health', '(02) 8651-7800', 'Nationwide', 'Active', 'Government'),
-  ('Bureau of Fire Protection', 'National fire and rescue assistance', 'BFP National Headquarters', '(02) 8426-0219', 'Nationwide', 'Active', 'Emergency'),
-  ('Community Health Station (Demo)', 'Sample local primary care clinic entry', 'Demo Community Health Center', '(02) 8000-0100', 'Demo Community', 'Active', 'Health Center'),
-  ('District Referral Hospital (Demo)', 'Sample 24/7 emergency referral hospital', 'Demo District Hospital', '(02) 8000-0200', 'Demo Community', 'Active', 'Hospital');
+  ('Bureau of Fire Protection', 'National fire and rescue assistance (24/7)', 'BFP National Headquarters', '(02) 8426-0219', 'Nationwide', 'Active', 'Emergency'),
+  ('NCMH Mental Health Crisis Hotline', '24/7 crisis support and mental health assistance', 'National Center for Mental Health', '1553', 'Nationwide', 'Active', 'Emergency'),
+  ('Philippine Coast Guard (Flood & Rescue)', 'Maritime, typhoon flood search and rescue (24/7)', 'Philippine Coast Guard Action Center', '(02) 8527-8481', 'Nationwide', 'Active', 'Emergency'),
+  ('UP-PGH National Poison Management Center', '24/7 poisoning and toxic exposure emergency line', 'UP Philippine General Hospital', '(02) 8524-1078', 'Nationwide', 'Active', 'Hospital');
 
--- 4) Sample community advisories (Demo Environment) --------------
+-- 4) Public health preparedness advisories -----------------------
 INSERT INTO health_alerts (title, description, priority, status, area, date, source) VALUES
-  ('Dengue Season Preparedness (Sample Advisory)', 'Rainy weather increases mosquito breeding sites. Practice the 5S strategy: Search and destroy stagnant water, wear protective clothing, seek early consultation for fever, support community vector control, and sustain hydration.', 'High', 'Active', 'Demo Community', '2026-08-12', 'Public Health Reference (DOH 5S)'),
-  ('Floodwater & Leptospirosis Safety (Sample Advisory)', 'Avoid wading in floodwater during heavy rain. If exposure is unavoidable, wear boots and wash thoroughly with soap and clean water afterward. Consult a clinic promptly for fever or calf pain after flood contact.', 'High', 'Active', 'Demo Community', '2026-08-12', 'Public Health Reference (DOH / NDRRMC)'),
-  ('Routine Childhood Immunization Reminder (Sample)', 'Keep childhood vaccination cards updated and consult your local health station to catch up on missed routine doses.', 'Medium', 'Active', 'Demo Community', '2026-08-12', 'Public Health Reference (WHO / EPI)');
+  ('Dengue Season Preparedness (DOH 5S)', 'Rainy weather increases mosquito breeding sites. Practice the 5S strategy: Search and destroy stagnant water, wear protective clothing, seek early consultation for fever, support community vector control, and sustain hydration.', 'High', 'Active', 'Nationwide', '2026-08-12', 'Public Health Reference (DOH 5S)'),
+  ('Floodwater & Leptospirosis Safety', 'Avoid wading in floodwater during heavy rain. If exposure is unavoidable, wear boots and wash thoroughly with soap and clean water afterward. Consult a clinic promptly for fever or calf pain after flood contact.', 'High', 'Active', 'Nationwide', '2026-08-12', 'Public Health Reference (DOH / NDRRMC)'),
+  ('Routine Childhood Immunization Reminder', 'Keep childhood vaccination cards updated and consult your local health station to catch up on missed routine doses.', 'Medium', 'Active', 'Nationwide', '2026-08-12', 'Public Health Reference (WHO / EPI)');
 
 -- 5) Default Triage Configuration (General Guidance Scope) -------
 INSERT INTO triage_config (data) VALUES (

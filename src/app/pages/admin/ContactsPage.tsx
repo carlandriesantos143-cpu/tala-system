@@ -42,6 +42,7 @@ export function ContactsPage() {
   const [form, setForm] = useState<ContactForm>(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     void fetchContacts();
@@ -70,7 +71,10 @@ export function ContactsPage() {
   };
 
   const filtered = contacts.filter((c) => {
-    const matchSearch = c.name.toLowerCase().includes(search.toLowerCase()) || c.facility.toLowerCase().includes(search.toLowerCase());
+    const q = search.toLowerCase();
+    const matchSearch =
+      (c.name ?? "").toLowerCase().includes(q) ||
+      (c.facility ?? "").toLowerCase().includes(q);
     const matchType = filterType === "All" || c.type === filterType;
     return matchSearch && matchType;
   });
@@ -88,38 +92,65 @@ export function ContactsPage() {
       toast.error("Name and phone number are required.");
       return;
     }
+    if (saving) return;
     setSaving(true);
 
-    if (isDemoMode && user) {
-      demoSandbox.saveContact(form, editingId, {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-      });
-      await fetchContacts();
-      setShowModal(false);
-      toast.success(
-        editingId
-          ? "Contact updated in Demo Sandbox."
-          : "Contact added in Demo Sandbox.",
-      );
-      setSaving(false);
-      return;
-    }
+    try {
+      if (isDemoMode) {
+        if (!user) {
+          toast.error("You must be signed in to save.");
+          return;
+        }
+        demoSandbox.saveContact(form, editingId, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        await fetchContacts();
+        setShowModal(false);
+        toast.success(
+          editingId
+            ? "Contact updated in Demo Sandbox."
+            : "Contact added in Demo Sandbox.",
+        );
+        return;
+      }
 
-    const { error } = editingId
-      ? await supabase.from('emergency_contacts').update(form).eq('id', editingId)
-      : await supabase.from('emergency_contacts').insert([form]);
+      if (editingId) {
+        const { data: updatedRows, error } = await supabase
+          .from("emergency_contacts")
+          .update(form)
+          .eq("id", editingId)
+          .select("id");
 
-    if (error) {
-      console.error("Error saving contact:", error);
-      toast.error(`Failed to save contact: ${error.message}`);
-    } else {
+        if (error) throw error;
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(
+            "Update was rejected by database permissions or the contact no longer exists.",
+          );
+        }
+      } else {
+        const { data: insertedRows, error } = await supabase
+          .from("emergency_contacts")
+          .insert([form])
+          .select("id");
+
+        if (error) throw error;
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error("Insert was rejected by database permissions.");
+        }
+      }
+
       await fetchContacts();
       setShowModal(false);
       toast.success(editingId ? "Contact updated." : "Contact added.");
+    } catch (error: unknown) {
+      console.error("Error saving contact:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to save contact: ${msg}`);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleDelete = async (id: string) => {
@@ -128,28 +159,45 @@ export function ContactsPage() {
       setDeleteConfirm(null);
       return;
     }
+    if (deletingId) return;
 
-    if (isDemoMode) {
-      demoSandbox.deleteContact(id, {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-      });
-      await fetchContacts();
-      toast.success("Contact deleted from Demo Sandbox.");
-      setDeleteConfirm(null);
-      return;
-    }
+    setDeletingId(id);
+    try {
+      if (isDemoMode) {
+        demoSandbox.deleteContact(id, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        await fetchContacts();
+        toast.success("Contact deleted from Demo Sandbox.");
+        setDeleteConfirm(null);
+        return;
+      }
 
-    const { error } = await supabase.from('emergency_contacts').delete().eq('id', id);
-    if (error) {
-      console.error("Error deleting contact:", error);
-      toast.error(`Failed to delete contact: ${error.message}`);
-    } else {
+      const { data: deletedRows, error } = await supabase
+        .from("emergency_contacts")
+        .delete()
+        .eq("id", id)
+        .select("id");
+
+      if (error) throw error;
+      if (!deletedRows || deletedRows.length === 0) {
+        throw new Error(
+          "Delete was rejected by database permissions or the contact no longer exists.",
+        );
+      }
+
       await fetchContacts();
       toast.success("Contact deleted.");
+      setDeleteConfirm(null);
+    } catch (error: unknown) {
+      console.error("Error deleting contact:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to delete contact: ${msg}`);
+    } finally {
+      setDeletingId(null);
     }
-    setDeleteConfirm(null);
   };
 
   const activeCount = contacts.filter((c) => c.status === "Active").length;
@@ -241,8 +289,27 @@ export function ContactsPage() {
                         {allowDelete &&
                           (deleteConfirm === contact.id ? (
                             <div className="flex items-center gap-1">
-                              <button type="button" onClick={() => handleDelete(contact.id)} className="px-2 py-1 bg-red-600 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Confirm</button>
-                              <button type="button" onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.7rem" }}>Cancel</button>
+                              <button
+                                type="button"
+                                disabled={deletingId === contact.id}
+                                onClick={() => void handleDelete(contact.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-[#DC2626] text-white rounded-lg cursor-pointer disabled:opacity-60"
+                                style={{ fontSize: "0.7rem" }}
+                              >
+                                {deletingId === contact.id && (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                )}
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingId === contact.id}
+                                onClick={() => setDeleteConfirm(null)}
+                                className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer disabled:opacity-60"
+                                style={{ fontSize: "0.7rem" }}
+                              >
+                                Cancel
+                              </button>
                             </div>
                           ) : (
                             <button type="button" title="Delete Contact (Super Admin)" onClick={() => setDeleteConfirm(contact.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"><Trash2 className="w-4 h-4" /></button>
@@ -259,8 +326,16 @@ export function ContactsPage() {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50"
+          onClick={() => !saving && setShowModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-gray-800">{editingId ? "Edit Contact" : "Add New Contact"}</h3>
               <button type="button" title="Close Modal" onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"><X className="w-5 h-5 text-gray-400" /></button>

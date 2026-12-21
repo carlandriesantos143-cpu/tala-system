@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState } from "react";
-import { FlaskConical, ArrowLeftRight } from "lucide-react";
+import { lazy, Suspense, useState, useCallback } from "react";
+import { FlaskConical, ArrowLeftRight, AlertTriangle, X } from "lucide-react";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { RouteSkeleton } from "../shared/RouteSkeleton";
@@ -67,13 +67,48 @@ const pageTitles: Record<string, string> = {
   settings: "Settings",
 };
 
+type PendingNavIntent =
+  | { kind: "page"; target: string }
+  | { kind: "switch_role" };
+
 export function AdminLayout() {
   const [activePage, setActivePage] = useState("dashboard");
+  const [hasUnsavedTriage, setHasUnsavedTriage] = useState(false);
+  const [pendingNav, setPendingNav] = useState<PendingNavIntent | null>(null);
   const { role, isDemoMode, enterDemoMode } = useAuth();
 
+  const requestNavigate = useCallback(
+    (targetPage: string) => {
+      if (targetPage === activePage) return;
+      if (activePage === "triage" && hasUnsavedTriage) {
+        setPendingNav({ kind: "page", target: targetPage });
+        return;
+      }
+      setActivePage(targetPage);
+    },
+    [activePage, hasUnsavedTriage],
+  );
+
   const handleSwitchDemoRole = () => {
+    if (activePage === "triage" && hasUnsavedTriage) {
+      setPendingNav({ kind: "switch_role" });
+      return;
+    }
     const nextRole = role === "super_admin" ? "health_staff" : "super_admin";
     enterDemoMode(nextRole);
+  };
+
+  const confirmLeaveUnsaved = () => {
+    const intent = pendingNav;
+    setPendingNav(null);
+    setHasUnsavedTriage(false);
+    if (!intent) return;
+    if (intent.kind === "page") {
+      setActivePage(intent.target);
+    } else if (intent.kind === "switch_role") {
+      const nextRole = role === "super_admin" ? "health_staff" : "super_admin";
+      enterDemoMode(nextRole);
+    }
   };
 
   const renderPage = () => {
@@ -87,14 +122,14 @@ export function AdminLayout() {
       case "alerts":
         return <AlertsPage />;
       case "triage":
-        return <TriagePage />;
+        return <TriagePage onDirtyChange={setHasUnsavedTriage} />;
       case "analytics":
         return <AnalyticsPage />;
       case "users":
         return (
           <RoleGuard
             allowedRoles={["super_admin"]}
-            onReturnToDashboard={() => setActivePage("dashboard")}
+            onReturnToDashboard={() => requestNavigate("dashboard")}
           >
             <UsersPage />
           </RoleGuard>
@@ -103,7 +138,7 @@ export function AdminLayout() {
         return (
           <RoleGuard
             allowedRoles={["super_admin"]}
-            onReturnToDashboard={() => setActivePage("dashboard")}
+            onReturnToDashboard={() => requestNavigate("dashboard")}
           >
             <AuditLogsPage />
           </RoleGuard>
@@ -117,7 +152,7 @@ export function AdminLayout() {
 
   return (
     <div className="flex h-full overflow-hidden">
-      <Sidebar active={activePage} onNavigate={setActivePage} />
+      <Sidebar active={activePage} onNavigate={requestNavigate} />
 
       <div className="flex-1 flex flex-col overflow-hidden">
         {isDemoMode && (
@@ -146,7 +181,10 @@ export function AdminLayout() {
               onClick={handleSwitchDemoRole}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white border border-[#FDE68A] hover:border-[#D97706] text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer"
             >
-              <ArrowLeftRight className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
+              <ArrowLeftRight
+                className="w-3.5 h-3.5 text-[#D97706]"
+                aria-hidden="true"
+              />
               Switch to {role === "super_admin" ? "Health Staff" : "Super Admin"}
             </button>
           </div>
@@ -154,7 +192,7 @@ export function AdminLayout() {
 
         <Header
           title={pageTitles[activePage] || "TALA Admin"}
-          onNavigate={setActivePage}
+          onNavigate={requestNavigate}
         />
 
         <main className="flex-1 overflow-hidden">
@@ -170,6 +208,67 @@ export function AdminLayout() {
           </Suspense>
         </main>
       </div>
+
+      {/* Unsaved Triage Changes Confirmation Modal */}
+      {pendingNav && (
+        <div
+          className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
+          onClick={() => setPendingNav(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-triage-dialog-title"
+            className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-[#D97706]" />
+                </div>
+                <div>
+                  <h4
+                    id="unsaved-triage-dialog-title"
+                    className="text-base font-semibold text-[#0F172A]"
+                  >
+                    Discard unsaved triage changes?
+                  </h4>
+                  <p className="text-xs text-[#475569] mt-1 leading-relaxed">
+                    You have unsaved edits in the Triage Protocol editor. Leaving
+                    now will discard those changes.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingNav(null)}
+                aria-label="Close dialog"
+                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F8FAFC] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => setPendingNav(null)}
+                className="px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer"
+              >
+                Stay & Edit
+              </button>
+              <button
+                type="button"
+                onClick={confirmLeaveUnsaved}
+                className="px-4 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold cursor-pointer"
+              >
+                Discard & Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

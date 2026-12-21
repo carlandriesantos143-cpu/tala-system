@@ -66,7 +66,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps) {
             TALA
           </h1>
           <p className="text-[#64748B] text-[11px] truncate">
-            Community Health PWA
+            Offline Health Guide
           </p>
         </div>
       </div>
@@ -102,7 +102,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps) {
           </span>
           {isDemoMode && (
             <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] font-mono text-[10px]">
-              Demo
+              Sandbox
             </span>
           )}
         </div>

@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { supabase } from "../../utils/supabase/client";
 import { useAuth } from "../../context/AuthContext";
 import { demoSandbox } from "../../services/demoSandbox";
-import { FileText, Phone, Bell, Activity } from "lucide-react";
+import { FileText, Phone, Bell, Activity, AlertTriangle, RefreshCw } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
+import { toast } from "sonner";
 
 const colorMap: Record<string, { bg: string; iconBg: string; text: string }> = {
   emerald: { bg: "bg-emerald-50", iconBg: "bg-emerald-100", text: "text-emerald-600" },
@@ -40,62 +41,25 @@ export function DashboardPage() {
   );
   const [symptomData, setSymptomData] = useState<{ name: string; count: number }[]>([]);
   const [recentActivity, setRecentActivity] = useState<ActivityItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchAll = async () => {
-      try {
-        if (isDemoMode) {
-          const articles = demoSandbox.getArticles();
-          const contacts = demoSandbox.getContacts();
-          const alerts = demoSandbox.getAlerts();
-          const sessions = demoSandbox.getSessions();
-
-          setStats({
-            articles: articles.length,
-            contacts: contacts.length,
-            alerts: alerts.filter((a) => a.status === "Active").length,
-            isLoading: false,
-          });
-
-          const counts: Record<string, number> = { "Non-Urgent": 0, "Semi-Urgent": 0, Urgent: 0, Emergency: 0 };
-          const symptomMap: Record<string, number> = {};
-          sessions.forEach((s) => {
-            if (s.urgency_result && s.urgency_result in counts) counts[s.urgency_result]++;
-            (s.flagged_clusters ?? []).forEach((c) => { symptomMap[c] = (symptomMap[c] ?? 0) + 1; });
-          });
-          setTriageData(URGENCY_ORDER.map((u) => ({ name: u, value: counts[u], color: URGENCY_COLORS[u] })));
-          setSymptomData(
-            Object.entries(symptomMap).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count })),
-          );
-
-          const acts: ActivityItem[] = [
-            ...articles.slice(0, 3).map((a) => ({ action: "Article saved", detail: a.title, time: timeAgo(a.created_at), icon: FileText, ts: new Date(a.created_at).getTime() })),
-            ...alerts.slice(0, 3).map((a) => ({ action: "Alert posted", detail: a.title, time: timeAgo(a.created_at), icon: Bell, ts: new Date(a.created_at).getTime() })),
-          ];
-          acts.sort((a, b) => b.ts - a.ts);
-          setRecentActivity(acts.slice(0, 4));
-          return;
-        }
-
-        const [articlesRes, contactsRes, alertsRes, sessionsRes, recentArticlesRes, recentAlertsRes] =
-          await Promise.all([
-            supabase.from("health_articles").select("*", { count: "exact", head: true }),
-            supabase.from("emergency_contacts").select("*", { count: "exact", head: true }),
-            supabase.from("health_alerts").select("*", { count: "exact", head: true }).eq("status", "Active"),
-            supabase.from("triage_sessions").select("urgency_result, flagged_clusters"),
-            supabase.from("health_articles").select("title, created_at").order("created_at", { ascending: false }).limit(3),
-            supabase.from("health_alerts").select("title, created_at").order("created_at", { ascending: false }).limit(3),
-          ]);
+  const fetchAll = useCallback(async () => {
+    setLoadError(null);
+    setStats((prev) => ({ ...prev, isLoading: true }));
+    try {
+      if (isDemoMode) {
+        const articles = demoSandbox.getArticles();
+        const contacts = demoSandbox.getContacts();
+        const alerts = demoSandbox.getAlerts();
+        const sessions = demoSandbox.getSessions();
 
         setStats({
-          articles: articlesRes.count || 0,
-          contacts: contactsRes.count || 0,
-          alerts: alertsRes.count || 0,
+          articles: articles.length,
+          contacts: contacts.length,
+          alerts: alerts.filter((a) => a.status === "Active").length,
           isLoading: false,
         });
 
-        // ── Triage outcomes + top symptom categories (galing sa totoong sessions) ──
-        const sessions = (sessionsRes.data ?? []) as { urgency_result: string | null; flagged_clusters: string[] | null }[];
         const counts: Record<string, number> = { "Non-Urgent": 0, "Semi-Urgent": 0, Urgent: 0, Emergency: 0 };
         const symptomMap: Record<string, number> = {};
         sessions.forEach((s) => {
@@ -107,23 +71,89 @@ export function DashboardPage() {
           Object.entries(symptomMap).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count })),
         );
 
-        // ── Recent activity (totoong pinakabagong articles + alerts) ──
-        const recentArticles = (recentArticlesRes.data ?? []) as { title: string; created_at: string }[];
-        const recentAlerts = (recentAlertsRes.data ?? []) as { title: string; created_at: string }[];
         const acts: ActivityItem[] = [
-          ...recentArticles.map((a) => ({ action: "Article published", detail: a.title, time: timeAgo(a.created_at), icon: FileText, ts: new Date(a.created_at).getTime() })),
-          ...recentAlerts.map((a) => ({ action: "Alert posted", detail: a.title, time: timeAgo(a.created_at), icon: Bell, ts: new Date(a.created_at).getTime() })),
+          ...articles.slice(0, 3).map((a) => ({ action: "Article saved", detail: a.title, time: timeAgo(a.created_at), icon: FileText, ts: new Date(a.created_at).getTime() })),
+          ...alerts.slice(0, 3).map((a) => ({ action: "Alert posted", detail: a.title, time: timeAgo(a.created_at), icon: Bell, ts: new Date(a.created_at).getTime() })),
         ];
         acts.sort((a, b) => b.ts - a.ts);
         setRecentActivity(acts.slice(0, 4));
-      } catch (error) {
-        console.error("Error fetching dashboard:", error);
-        setStats((prev) => ({ ...prev, isLoading: false }));
+        return;
       }
-    };
 
-    void fetchAll();
+      const [articlesRes, contactsRes, alertsRes, sessionsRes, recentArticlesRes, recentAlertsRes] =
+        await Promise.all([
+          supabase.from("health_articles").select("*", { count: "exact", head: true }),
+          supabase.from("emergency_contacts").select("*", { count: "exact", head: true }),
+          supabase.from("health_alerts").select("*", { count: "exact", head: true }).eq("status", "Active"),
+          supabase.from("triage_sessions").select("urgency_result, flagged_clusters"),
+          supabase.from("health_articles").select("title, status, created_at").order("created_at", { ascending: false }).limit(3),
+          supabase.from("health_alerts").select("title, created_at").order("created_at", { ascending: false }).limit(3),
+        ]);
+
+      const queryErrors = [
+        articlesRes.error && `Articles: ${articlesRes.error.message}`,
+        contactsRes.error && `Contacts: ${contactsRes.error.message}`,
+        alertsRes.error && `Alerts: ${alertsRes.error.message}`,
+        sessionsRes.error && `Triage sessions: ${sessionsRes.error.message}`,
+        recentArticlesRes.error && `Recent articles: ${recentArticlesRes.error.message}`,
+        recentAlertsRes.error && `Recent alerts: ${recentAlertsRes.error.message}`,
+      ].filter(Boolean) as string[];
+
+      if (queryErrors.length > 0) {
+        const message = queryErrors[0];
+        setLoadError(
+          queryErrors.length === 1
+            ? message
+            : `${queryErrors.length} dashboard queries failed (${message}).`,
+        );
+        toast.error("Some dashboard metrics failed to load.");
+      }
+
+      setStats({
+        articles: articlesRes.error ? 0 : (articlesRes.count || 0),
+        contacts: contactsRes.error ? 0 : (contactsRes.count || 0),
+        alerts: alertsRes.error ? 0 : (alertsRes.count || 0),
+        isLoading: false,
+      });
+
+      const sessions = (sessionsRes.data ?? []) as { urgency_result: string | null; flagged_clusters: string[] | null }[];
+      const counts: Record<string, number> = { "Non-Urgent": 0, "Semi-Urgent": 0, Urgent: 0, Emergency: 0 };
+      const symptomMap: Record<string, number> = {};
+      sessions.forEach((s) => {
+        if (s.urgency_result && s.urgency_result in counts) counts[s.urgency_result]++;
+        (s.flagged_clusters ?? []).forEach((c) => { symptomMap[c] = (symptomMap[c] ?? 0) + 1; });
+      });
+      setTriageData(URGENCY_ORDER.map((u) => ({ name: u, value: counts[u], color: URGENCY_COLORS[u] })));
+      setSymptomData(
+        Object.entries(symptomMap).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count })),
+      );
+
+      const recentArticles = (recentArticlesRes.data ?? []) as { title: string; status?: string; created_at: string }[];
+      const recentAlerts = (recentAlertsRes.data ?? []) as { title: string; created_at: string }[];
+      const acts: ActivityItem[] = [
+        ...recentArticles.map((a) => ({
+          action: a.status === "Draft" ? "Article draft saved" : "Article published",
+          detail: a.title,
+          time: timeAgo(a.created_at),
+          icon: FileText,
+          ts: new Date(a.created_at).getTime(),
+        })),
+        ...recentAlerts.map((a) => ({ action: "Alert posted", detail: a.title, time: timeAgo(a.created_at), icon: Bell, ts: new Date(a.created_at).getTime() })),
+      ];
+      acts.sort((a, b) => b.ts - a.ts);
+      setRecentActivity(acts.slice(0, 4));
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "Failed to load dashboard data.";
+      console.error("Error fetching dashboard:", error);
+      setLoadError(msg);
+      toast.error(msg);
+      setStats((prev) => ({ ...prev, isLoading: false }));
+    }
   }, [isDemoMode]);
+
+  useEffect(() => {
+    void fetchAll();
+  }, [fetchAll]);
 
   const dynamicSummaryCards = [
     { label: "Total Articles", value: stats.isLoading ? "…" : stats.articles, icon: FileText, color: "emerald", change: "Published + drafts" },
@@ -136,6 +166,29 @@ export function DashboardPage() {
 
   return (
     <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+      {loadError && (
+        <div
+          role="alert"
+          className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 text-xs text-[#DC2626]">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold">Failed to load dashboard data:</strong>{" "}
+              {loadError}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchAll()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#FECACA] hover:border-[#DC2626] text-[#DC2626] text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Summary Strip (hairline divided, zero card soup) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         {dynamicSummaryCards.map((card) => {

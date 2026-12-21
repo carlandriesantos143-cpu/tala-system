@@ -9,6 +9,10 @@ import {
   isSimulatedOffline,
   setSimulatedOffline,
 } from "../services/syncService";
+import {
+  SANDBOX_CHANGED_EVENT,
+  isSandboxUnlocked,
+} from "../utils/sandboxGate";
 
 /**
  * Tracks verified connectivity (navigator.onLine + lightweight Supabase ping
@@ -90,9 +94,17 @@ export function useOfflineStatus() {
         setSimState(detail.enabled);
       }
     };
+    const onSandboxChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ unlocked: boolean }>).detail;
+      if (detail && !detail.unlocked) {
+        setSimState(false);
+      }
+    };
     window.addEventListener(SIMULATED_OFFLINE_EVENT, onSimulatedChange);
+    window.addEventListener(SANDBOX_CHANGED_EVENT, onSandboxChanged);
     return () => {
       window.removeEventListener(SIMULATED_OFFLINE_EVENT, onSimulatedChange);
+      window.removeEventListener(SANDBOX_CHANGED_EVENT, onSandboxChanged);
     };
   }, []);
 
@@ -107,4 +119,34 @@ export function useOfflineStatus() {
     pendingOutboxCount,
     toggleSimulatedOffline,
   };
+}
+
+/**
+ * Reactive gate for recruiter/QA sandbox tools (`?sandbox=1` / `?sandbox=0`).
+ * Pass `useLocation().search` inside routed views so URL param changes update
+ * immediately across client-side navigations.
+ */
+export function useSandboxUnlocked(search?: string): boolean {
+  const [unlocked, setUnlocked] = useState<boolean>(() =>
+    isSandboxUnlocked(search),
+  );
+
+  useEffect(() => {
+    setUnlocked(isSandboxUnlocked(search));
+  }, [search]);
+
+  useEffect(() => {
+    const onSandboxChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ unlocked: boolean }>).detail;
+      if (detail && typeof detail.unlocked === "boolean") {
+        setUnlocked(detail.unlocked);
+      }
+    };
+    window.addEventListener(SANDBOX_CHANGED_EVENT, onSandboxChange);
+    return () => {
+      window.removeEventListener(SANDBOX_CHANGED_EVENT, onSandboxChange);
+    };
+  }, []);
+
+  return unlocked;
 }

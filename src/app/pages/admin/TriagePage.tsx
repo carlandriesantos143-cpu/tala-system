@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/app/utils/supabase/client";
 import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
@@ -17,6 +17,9 @@ import {
   Lock,
   ChevronDown,
   ChevronRight,
+  RefreshCw,
+  RotateCcw,
+  Save,
 } from "lucide-react";
 import type { TriageFlowData } from "../../triage/types";
 import { urgencyConfig } from "../../triage/types";
@@ -36,60 +39,131 @@ const steps = [
   { id: 5, label: "Results", icon: Settings2, description: "Outcome instructions" },
 ];
 
-export function TriagePage() {
+interface TriagePageProps {
+  onDirtyChange?: (dirty: boolean) => void;
+}
+
+export function TriagePage({ onDirtyChange }: TriagePageProps) {
   const { user, role, isDemoMode } = useAuth();
   const canEdit = canEditTriageConfig(role);
   const [activeStep, setActiveStep] = useState(1);
   const [data, setData] = useState<TriageFlowData>(initialData);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() =>
+    JSON.stringify(initialData),
+  );
+  const [configRowId, setConfigRowId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [expandedPreviewCluster, setExpandedPreviewCluster] = useState<number | null>(
     initialData.symptomClusters[0]?.id ?? null,
   );
 
-  useEffect(() => {
-    const fetchConfig = async () => {
-      try {
-        setIsLoading(true);
-        if (isDemoMode) {
-          const demoCfg = demoSandbox.getTriageConfig();
-          setData(demoCfg);
-          setExpandedPreviewCluster(demoCfg.symptomClusters[0]?.id ?? null);
-          return;
-        }
+  const fetchConfig = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      setFetchError(null);
 
-        const { data: configRow, error } = await supabase
-          .from('triage_config')
-          .select('data')
-          .limit(1)
-          .maybeSingle();
-
-        if (error) {
-          throw error;
-        }
-
-        if (configRow?.data) {
-          const loaded = configRow.data as TriageFlowData;
-          setData(loaded);
-          setExpandedPreviewCluster(loaded.symptomClusters[0]?.id ?? null);
-        }
-      } catch (err) {
-        console.error("Error fetching triage config:", err);
-      } finally {
-        setIsLoading(false);
+      if (isDemoMode) {
+        const demoCfg = demoSandbox.getTriageConfig();
+        setData(demoCfg);
+        setSavedSnapshot(JSON.stringify(demoCfg));
+        setConfigRowId("seed-triage-default");
+        setExpandedPreviewCluster(demoCfg.symptomClusters[0]?.id ?? null);
+        return;
       }
-    };
 
-    void fetchConfig();
+      const { data: configRow, error } = await supabase
+        .from("triage_config")
+        .select("id, data, updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (error) {
+        throw error;
+      }
+
+      if (configRow?.data) {
+        const loaded = configRow.data as TriageFlowData;
+        setData(loaded);
+        setSavedSnapshot(JSON.stringify(loaded));
+        setConfigRowId(String(configRow.id));
+        setExpandedPreviewCluster(loaded.symptomClusters[0]?.id ?? null);
+      } else {
+        setData(initialData);
+        setSavedSnapshot(JSON.stringify(initialData));
+        setConfigRowId(null);
+        setExpandedPreviewCluster(initialData.symptomClusters[0]?.id ?? null);
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unable to load triage configuration from server.";
+      console.error("Error fetching triage config:", err);
+      setFetchError(msg);
+      toast.error(`Failed to load triage configuration: ${msg}`);
+    } finally {
+      setIsLoading(false);
+    }
   }, [isDemoMode]);
+
+  useEffect(() => {
+    void fetchConfig();
+  }, [fetchConfig]);
+
+  const isDirty = useMemo(
+    () =>
+      canEdit &&
+      !isLoading &&
+      !fetchError &&
+      JSON.stringify(data) !== savedSnapshot,
+    [canEdit, isLoading, fetchError, data, savedSnapshot],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
 
   const issues = useMemo(() => validateTriageConfig(data), [data]);
   const errors = issues.filter((i) => i.level === "error");
   const warnings = issues.filter((i) => i.level === "warning");
 
+  const handleDiscard = () => {
+    try {
+      const restored = JSON.parse(savedSnapshot) as TriageFlowData;
+      setData(restored);
+      toast.success("Unsaved triage changes discarded.");
+    } catch {
+      void fetchConfig();
+    }
+  };
+
   const handleSave = async () => {
     if (!canEdit || !user) {
-      toast.error("Read-Only Preview: Super Admin approval is required to modify clinical triage rules.");
+      toast.error(
+        "Read-Only Preview: Super Admin approval is required to modify clinical triage rules.",
+      );
+      return;
+    }
+    if (fetchError) {
+      toast.error(
+        "Retry loading the current triage configuration before saving so live rules are not overwritten.",
+      );
       return;
     }
     if (errors.length > 0) {
@@ -98,6 +172,7 @@ export function TriagePage() {
       );
       return;
     }
+
     setIsSaving(true);
     try {
       if (isDemoMode) {
@@ -106,35 +181,60 @@ export function TriagePage() {
           email: user.email,
           role: user.role,
         });
+        setSavedSnapshot(JSON.stringify(data));
         toast.success("Triage configuration saved in Demo Sandbox.");
         return;
       }
 
-      const { data: existingRow } = await supabase
-        .from('triage_config')
-        .select('id')
-        .limit(1)
-        .maybeSingle();
+      const nowIso = new Date().toISOString();
+      let targetRowId = configRowId;
 
-      if (existingRow) {
-        const { error } = await supabase
-          .from('triage_config')
-          .update({ data: data })
-          .eq('id', existingRow.id);
-          
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('triage_config')
-          .insert([{ data: data }]);
-          
-        if (error) throw error;
+      if (!targetRowId) {
+        const { data: latestRow, error: lookupError } = await supabase
+          .from("triage_config")
+          .select("id")
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (lookupError) throw lookupError;
+        targetRowId = latestRow ? String(latestRow.id) : null;
       }
 
+      if (targetRowId) {
+        const { data: updatedRows, error } = await supabase
+          .from("triage_config")
+          .update({ data, updated_at: nowIso })
+          .eq("id", targetRowId)
+          .select("id");
+
+        if (error) throw error;
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(
+            "Save was rejected by database permissions or the configuration row no longer exists.",
+          );
+        }
+        setConfigRowId(String(updatedRows[0].id));
+      } else {
+        const { data: insertedRows, error } = await supabase
+          .from("triage_config")
+          .insert([{ data, updated_at: nowIso }])
+          .select("id");
+
+        if (error) throw error;
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error("Insert was rejected by database permissions.");
+        }
+        setConfigRowId(String(insertedRows[0].id));
+      }
+
+      setSavedSnapshot(JSON.stringify(data));
       toast.success("Triage configuration saved successfully!");
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to save configuration.";
       console.error("Error saving triage config:", err);
-      toast.error("Failed to save configuration.");
+      toast.error(`Failed to save configuration: ${msg}`);
     } finally {
       setIsSaving(false);
     }
@@ -148,9 +248,23 @@ export function TriagePage() {
     5: `${data.resultConfigs.length} levels`,
   };
 
-  const totalQuestions = data.symptomClusters.reduce((s, c) => s + c.questions.length, 0);
+  const totalQuestions = data.symptomClusters.reduce(
+    (s, c) => s + c.questions.length,
+    0,
+  );
   const totalBranches = totalQuestions * 2;
-  const nextQuestionLinks = data.symptomClusters.reduce((s, c) => s + c.questions.reduce((qs, q) => qs + (q.yesBranch.target?.type === "question" ? 1 : 0) + (q.noBranch.target?.type === "question" ? 1 : 0), 0), 0);
+  const nextQuestionLinks = data.symptomClusters.reduce(
+    (s, c) =>
+      s +
+      c.questions.reduce(
+        (qs, q) =>
+          qs +
+          (q.yesBranch.target?.type === "question" ? 1 : 0) +
+          (q.noBranch.target?.type === "question" ? 1 : 0),
+        0,
+      ),
+    0,
+  );
 
   const renderReadOnlyStep = () => {
     switch (activeStep) {
@@ -412,6 +526,9 @@ export function TriagePage() {
     }
   };
 
+  const saveDisabled =
+    !canEdit || isLoading || isSaving || errors.length > 0 || Boolean(fetchError);
+
   return (
     <div className="flex h-full overflow-hidden bg-[#F8FAFC]">
       {/* Step Sidebar */}
@@ -438,61 +555,48 @@ export function TriagePage() {
               return (
                 <button
                   key={step.id}
+                  type="button"
                   onClick={() => setActiveStep(step.id)}
-                  className={`w-full text-left p-3.5 rounded-xl transition-all cursor-pointer relative ${
+                  className={`w-full text-left p-3.5 rounded-xl transition-colors duration-150 cursor-pointer relative ${
                     isActive
-                      ? "bg-emerald-50 border border-emerald-200"
-                      : "hover:bg-gray-50 border border-transparent"
+                      ? "bg-[#F0FDFA] border border-[#CCFBF1]"
+                      : "hover:bg-[#F8FAFC] border border-transparent"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <div
                       className={`relative w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                         isActive
-                          ? "bg-emerald-600"
+                          ? "bg-[#0F766E]"
                           : isPast
-                          ? "bg-emerald-100"
-                          : "bg-gray-100"
+                          ? "bg-[#F0FDF4] border border-[#BBF7D0]"
+                          : "bg-[#F8FAFC] border border-[#E2E8F0]"
                       }`}
                     >
                       {isPast && !isActive ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
                       ) : (
                         <Icon
                           className={`w-4 h-4 ${
-                            isActive
-                              ? "text-white"
-                              : "text-gray-500"
+                            isActive ? "text-white" : "text-[#64748B]"
                           }`}
                         />
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span
-                          className="text-gray-400"
-                          style={{
-                            fontSize: "0.6rem",
-                            fontWeight: 600,
-                          }}
-                        >
-                          STEP {step.id}
+                        <span className="text-[#64748B] font-mono text-[10px] font-semibold">
+                          Step {step.id}
                         </span>
                       </div>
                       <p
-                        className={`font-medium truncate ${
-                          isActive
-                            ? "text-emerald-800"
-                            : "text-gray-700"
+                        className={`font-medium truncate text-xs ${
+                          isActive ? "text-[#0F766E]" : "text-[#0F172A]"
                         }`}
-                        style={{ fontSize: "0.82rem" }}
                       >
                         {step.label}
                       </p>
-                      <p
-                        className="text-gray-400 mt-0.5"
-                        style={{ fontSize: "0.65rem" }}
-                      >
+                      <p className="text-[#64748B] mt-0.5 text-[11px]">
                         {stepStats[step.id]}
                       </p>
                     </div>
@@ -502,9 +606,7 @@ export function TriagePage() {
                   {idx < steps.length - 1 && (
                     <div
                       className={`absolute left-[2.05rem] top-[3.5rem] w-0.5 h-3 rounded-full ${
-                        activeStep > step.id
-                          ? "bg-emerald-300"
-                          : "bg-gray-200"
+                        activeStep > step.id ? "bg-[#0F766E]/40" : "bg-[#E2E8F0]"
                       }`}
                     />
                   )}
@@ -515,33 +617,38 @@ export function TriagePage() {
         </div>
 
         {/* Flow summary */}
-        <div className="p-4 mx-3 mb-4 bg-emerald-50 rounded-xl">
-          <p
-            className="text-emerald-800 font-medium"
-            style={{ fontSize: "0.78rem" }}
-          >
-            Flow Summary
-          </p>
-          <div className="mt-2 space-y-1.5">
+        <div className="p-4 mx-3 mb-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl">
+          <p className="text-[#0F172A] font-semibold text-xs">Flow Summary</p>
+          <div className="mt-2 space-y-1.5 text-[11px]">
             <div className="flex items-center justify-between">
-              <span className="text-emerald-600" style={{ fontSize: "0.7rem" }}>Age Groups</span>
-              <span className="text-emerald-800 font-semibold" style={{ fontSize: "0.7rem" }}>{data.ageGroups.filter((g) => g.enabled).length}</span>
+              <span className="text-[#475569]">Age Groups</span>
+              <span className="text-[#0F172A] font-mono font-semibold">
+                {data.ageGroups.filter((g) => g.enabled).length}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-emerald-600" style={{ fontSize: "0.7rem" }}>Red Flags</span>
-              <span className="text-emerald-800 font-semibold" style={{ fontSize: "0.7rem" }}>{data.redFlags.length}</span>
+              <span className="text-[#475569]">Red Flags</span>
+              <span className="text-[#0F172A] font-mono font-semibold">
+                {data.redFlags.length}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-emerald-600" style={{ fontSize: "0.7rem" }}>Questions</span>
-              <span className="text-emerald-800 font-semibold" style={{ fontSize: "0.7rem" }}>{totalQuestions}</span>
+              <span className="text-[#475569]">Questions</span>
+              <span className="text-[#0F172A] font-mono font-semibold">
+                {totalQuestions}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-emerald-600" style={{ fontSize: "0.7rem" }}>Branch Paths</span>
-              <span className="text-emerald-800 font-semibold" style={{ fontSize: "0.7rem" }}>{totalBranches}</span>
+              <span className="text-[#475569]">Branch Paths</span>
+              <span className="text-[#0F172A] font-mono font-semibold">
+                {totalBranches}
+              </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-emerald-600" style={{ fontSize: "0.7rem" }}>Question Links</span>
-              <span className="text-emerald-800 font-semibold" style={{ fontSize: "0.7rem" }}>{nextQuestionLinks}</span>
+              <span className="text-[#475569]">Question Links</span>
+              <span className="text-[#0F172A] font-mono font-semibold">
+                {nextQuestionLinks}
+              </span>
             </div>
           </div>
         </div>
@@ -550,46 +657,42 @@ export function TriagePage() {
         <div
           className={`p-4 mx-3 mb-4 rounded-xl border ${
             errors.length > 0
-              ? "bg-red-50 border-red-200"
+              ? "bg-[#FEF2F2] border-[#FECACA]"
               : warnings.length > 0
-              ? "bg-amber-50 border-amber-200"
-              : "bg-emerald-50 border-emerald-100"
+              ? "bg-[#FFFBEB] border-[#FDE68A]"
+              : "bg-[#F0FDF4] border-[#BBF7D0]"
           }`}
         >
           <div className="flex items-center gap-2 mb-2">
             {errors.length > 0 ? (
-              <ShieldAlert className="w-4 h-4 text-red-600" />
+              <ShieldAlert className="w-4 h-4 text-[#DC2626]" />
             ) : warnings.length > 0 ? (
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 text-[#D97706]" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
             )}
             <p
-              className={`font-medium ${
+              className={`font-semibold text-xs ${
                 errors.length > 0
-                  ? "text-red-800"
+                  ? "text-[#DC2626]"
                   : warnings.length > 0
-                  ? "text-amber-800"
-                  : "text-emerald-800"
+                  ? "text-[#92400E]"
+                  : "text-[#15803D]"
               }`}
-              style={{ fontSize: "0.78rem" }}
             >
               Checks
             </p>
             {issues.length > 0 && (
-              <span
-                className="ml-auto text-gray-500"
-                style={{ fontSize: "0.65rem" }}
-              >
-                {errors.length > 0 && `${errors.length} error`}
+              <span className="ml-auto text-[#64748B] font-mono text-[10px]">
+                {errors.length > 0 && `${errors.length} err`}
                 {errors.length > 0 && warnings.length > 0 && " · "}
-                {warnings.length > 0 && `${warnings.length} warning`}
+                {warnings.length > 0 && `${warnings.length} warn`}
               </span>
             )}
           </div>
 
           {issues.length === 0 ? (
-            <p className="text-[#15803D]" style={{ fontSize: "0.72rem" }}>
+            <p className="text-[#15803D] text-[11px]">
               Ready to save. No validation issues found.
             </p>
           ) : (
@@ -600,18 +703,17 @@ export function TriagePage() {
                   type="button"
                   onClick={() => issue.step && setActiveStep(issue.step)}
                   className="w-full text-left flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-white/60 cursor-pointer transition-colors"
-                  title={issue.step ? `Pumunta sa Step ${issue.step}` : undefined}
+                  title={issue.step ? `Go to Step ${issue.step}` : undefined}
                 >
                   <span
-                    className={`mt-0.5 w-1.5 h-1.5 rounded-full shrink-0 ${
-                      issue.level === "error" ? "bg-red-500" : "bg-amber-500"
+                    className={`mt-1 w-1.5 h-1.5 rounded-full shrink-0 ${
+                      issue.level === "error" ? "bg-[#DC2626]" : "bg-[#D97706]"
                     }`}
                   />
                   <span
-                    className={
-                      issue.level === "error" ? "text-red-700" : "text-amber-700"
-                    }
-                    style={{ fontSize: "0.68rem", lineHeight: 1.35 }}
+                    className={`text-[11px] leading-snug ${
+                      issue.level === "error" ? "text-[#DC2626]" : "text-[#92400E]"
+                    }`}
                   >
                     {issue.message}
                   </span>
@@ -620,7 +722,7 @@ export function TriagePage() {
             </div>
           )}
           {errors.length > 0 && (
-            <p className="text-[#DC2626] mt-2" style={{ fontSize: "0.68rem" }}>
+            <p className="text-[#DC2626] mt-2 text-[11px] font-medium">
               Resolve all validation errors before saving.
             </p>
           )}
@@ -644,82 +746,120 @@ export function TriagePage() {
           </div>
         )}
 
-        {/* Step Header */}
-        <div className="px-8 py-5 bg-white border-b border-gray-100 flex items-center justify-between shrink-0">
+        {fetchError && (
+          <div
+            role="alert"
+            className="px-8 py-3 bg-[#FEF2F2] border-b border-[#FECACA] flex flex-wrap items-center justify-between gap-3 shrink-0"
+          >
+            <div className="flex items-center gap-2.5 text-xs text-[#DC2626]">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                <strong className="font-semibold">
+                  Could not load live triage configuration:
+                </strong>{" "}
+                {fetchError}. Saving is disabled to protect live data.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchConfig()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#FECACA] hover:border-[#DC2626] text-[#DC2626] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Load
+            </button>
+          </div>
+        )}
+
+        {/* Persistent Step Header & Save Controls (Steps 1–5) */}
+        <div className="px-8 py-4 bg-white border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="bg-emerald-100 p-2.5 rounded-xl">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] p-2.5 rounded-lg">
               {(() => {
-                const s = steps.find((s) => s.id === activeStep)!;
+                const s = steps.find((st) => st.id === activeStep)!;
                 const Icon = s.icon;
-                return <Icon className="w-5 h-5 text-emerald-600" />;
+                return <Icon className="w-5 h-5 text-[#0F766E]" />;
               })()}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span
-                  className="text-gray-400"
-                  style={{ fontSize: "0.7rem", fontWeight: 600 }}
-                >
-                  STEP {activeStep} OF 5
+                <span className="text-[#64748B] font-mono text-[11px] font-medium">
+                  Step {activeStep} of 5
                 </span>
+                {isDirty && (
+                  <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] text-[11px] font-medium">
+                    Unsaved changes
+                  </span>
+                )}
               </div>
-              <h3
-                className="text-gray-800 font-semibold"
-                style={{ fontSize: "1.05rem" }}
-              >
+              <h3 className="text-[#0F172A] font-semibold text-base">
                 {steps.find((s) => s.id === activeStep)?.label}
               </h3>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-2 flex-wrap">
             {activeStep > 1 && (
               <button
+                type="button"
                 onClick={() => setActiveStep(activeStep - 1)}
-                className="px-4 py-2 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
-                style={{ fontSize: "0.85rem" }}
+                className="px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer text-xs font-medium"
               >
                 Previous
               </button>
             )}
-            
-            {activeStep < 5 ? (
+
+            {activeStep < 5 && (
               <button
                 type="button"
                 onClick={() => setActiveStep(activeStep + 1)}
-                className="px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
+                className="px-3.5 py-2 bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:border-[#0F766E] transition-colors cursor-pointer text-xs font-medium"
               >
                 Next Step
               </button>
-            ) : (
-              /* Save Configuration (Super Admin only) */
+            )}
+
+            {canEdit && isDirty && (
               <button
                 type="button"
-                onClick={handleSave}
-                disabled={!canEdit || isSaving || errors.length > 0}
-                title={
-                  !canEdit
-                    ? "Super Admin approval is required to modify clinical triage rules"
-                    : errors.length > 0
-                      ? "Resolve validation errors before saving"
-                      : undefined
-                }
-                className="flex items-center gap-2 px-4 py-2 bg-[#0F766E] text-white rounded-xl hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{ fontSize: "0.85rem" }}
+                disabled={isSaving}
+                onClick={handleDiscard}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#DC2626] hover:border-[#FECACA] rounded-lg transition-colors cursor-pointer text-xs font-medium disabled:opacity-50"
               >
-                {!canEdit ? (
-                  <Lock className="w-4 h-4" />
-                ) : isSaving ? (
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4" />
-                )}
-                {!canEdit
-                  ? "Super Admin Only"
-                  : isSaving
-                    ? "Saving..."
-                    : "Save Configuration"}
+                <RotateCcw className="w-3.5 h-3.5" />
+                Discard
               </button>
             )}
+
+            {/* Persistent Save Configuration button across ALL Steps 1–5 */}
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saveDisabled}
+              title={
+                !canEdit
+                  ? "Super Admin approval is required to modify clinical triage rules"
+                  : fetchError
+                    ? "Retry loading configuration before saving"
+                    : errors.length > 0
+                      ? "Resolve validation errors before saving"
+                      : "Save triage configuration"
+              }
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold"
+            >
+              {!canEdit ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : isSaving ? (
+                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              {!canEdit
+                ? "Super Admin Only"
+                : isSaving
+                  ? "Saving..."
+                  : "Save Configuration"}
+            </button>
           </div>
         </div>
 
@@ -730,18 +870,31 @@ export function TriagePage() {
               <div
                 key={step.id}
                 className={`h-1 flex-1 rounded-full transition-colors ${
-                  step.id <= activeStep
-                    ? "bg-emerald-500"
-                    : "bg-gray-200"
+                  step.id <= activeStep ? "bg-[#0F766E]" : "bg-[#E2E8F0]"
                 }`}
               />
             ))}
           </div>
         </div>
 
-        {/* Step content */}
+        {/* Step content or Loading skeleton */}
         <div className="flex-1 overflow-auto px-8 py-6">
-          {renderStep()}
+          {isLoading ? (
+            <div className="max-w-4xl space-y-4" aria-busy="true" aria-label="Loading triage configuration">
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-3 animate-pulse">
+                <div className="h-4 w-48 bg-[#E2E8F0] rounded" />
+                <div className="h-3 w-80 bg-[#F1F5F9] rounded" />
+                <div className="h-24 w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg" />
+              </div>
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-3 animate-pulse">
+                <div className="h-4 w-36 bg-[#E2E8F0] rounded" />
+                <div className="h-12 w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg" />
+                <div className="h-12 w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg" />
+              </div>
+            </div>
+          ) : (
+            renderStep()
+          )}
         </div>
       </div>
     </div>

@@ -9,6 +9,7 @@ import {
   Layers,
   GitBranch,
   FolderOpen,
+  ArrowUp,
   ArrowDown,
   CornerDownRight,
   Target,
@@ -114,6 +115,32 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
     onChange(clusters.filter((c) => c.id !== id));
     setDeleteConfirm(null);
     if (expandedCluster === id) setExpandedCluster(null);
+  };
+  const moveCluster = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= clusters.length) return;
+    const next = [...clusters];
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    onChange(next);
+  };
+  const moveQuestion = (
+    clusterId: number,
+    index: number,
+    direction: -1 | 1,
+  ) => {
+    onChange(
+      clusters.map((c) => {
+        if (c.id !== clusterId) return c;
+        const targetIdx = index + direction;
+        if (targetIdx < 0 || targetIdx >= c.questions.length) return c;
+        const nextQuestions = [...c.questions];
+        [nextQuestions[index], nextQuestions[targetIdx]] = [
+          nextQuestions[targetIdx],
+          nextQuestions[index],
+        ];
+        return { ...c, questions: nextQuestions };
+      }),
+    );
   };
 
   // Question CRUD
@@ -320,12 +347,12 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
 
       {/* Cluster accordion */}
       <div className="space-y-3">
-        {clusters.map((cluster) => {
+        {clusters.map((cluster, ci) => {
           const isExpanded = expandedCluster === cluster.id;
           return (
             <div
               key={cluster.id}
-              className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden"
+              className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden"
             >
               {/* Cluster header */}
               <div
@@ -369,9 +396,29 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                 >
                   <button
                     type="button"
+                    disabled={ci === 0}
+                    title="Move Category Up"
+                    aria-label={`Move category ${cluster.name} up`}
+                    onClick={() => moveCluster(ci, -1)}
+                    className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ci === clusters.length - 1}
+                    title="Move Category Down"
+                    aria-label={`Move category ${cluster.name} down`}
+                    onClick={() => moveCluster(ci, 1)}
+                    className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     title="Edit Cluster"
                     onClick={() => openEditCluster(cluster)}
-                    className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                    className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
@@ -469,17 +516,25 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                           {/* Question node */}
                           <div className="relative bg-white rounded-xl border-2 border-emerald-200 shadow-sm overflow-hidden">
                             {/* Question header */}
-                            <div className="bg-emerald-50 px-4 py-3 flex items-center justify-between border-b border-emerald-100">
+                            <div className="bg-[#F8FAFC] px-4 py-3 flex items-center justify-between border-b border-[#E2E8F0]">
                               <div className="flex items-center gap-2">
                                 <span
-                                  className="bg-emerald-600 text-white px-2 py-0.5 rounded-md"
+                                  className="bg-[#0F766E] text-white px-2 py-0.5 rounded-md font-mono"
                                   style={{ fontSize: "0.65rem", fontWeight: 700 }}
                                 >
                                   Q{qi + 1}
                                 </span>
-                                <HelpCircle className="w-3.5 h-3.5 text-emerald-500" />
+                                {qi === 0 && (
+                                  <span
+                                    className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-1.5 py-0.5 rounded text-[10px] font-medium"
+                                    title="First visible question starts this category's triage flow"
+                                  >
+                                    Entry
+                                  </span>
+                                )}
+                                <HelpCircle className="w-3.5 h-3.5 text-[#0F766E]" />
                                 <p
-                                  className="text-gray-800 font-medium"
+                                  className="text-[#0F172A] font-medium"
                                   style={{ fontSize: "0.88rem" }}
                                 >
                                   {q.question}
@@ -488,11 +543,31 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
+                                  disabled={qi === 0}
+                                  title="Move Question Up"
+                                  aria-label={`Move question ${qi + 1} up`}
+                                  onClick={() => moveQuestion(cluster.id, qi, -1)}
+                                  className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={qi === cluster.questions.length - 1}
+                                  title="Move Question Down"
+                                  aria-label={`Move question ${qi + 1} down`}
+                                  onClick={() => moveQuestion(cluster.id, qi, 1)}
+                                  className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
                                   title="Edit Question"
                                   onClick={() =>
                                     openEditQuestion(cluster.id, q)
                                   }
-                                  className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                                  className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
@@ -659,7 +734,7 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                             <div className="flex-1">
                               <div className="flex items-center gap-2 mb-2">
                                 <span
-                                  className="bg-white text-gray-500 border border-gray-200 px-2 py-0.5 rounded-md"
+                                  className="bg-white text-[#475569] border border-[#E2E8F0] px-2 py-0.5 rounded-md font-mono"
                                   style={{
                                     fontSize: "0.65rem",
                                     fontWeight: 600,
@@ -667,6 +742,14 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                 >
                                   Q{qi + 1}
                                 </span>
+                                {qi === 0 && (
+                                  <span
+                                    className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-1.5 py-0.5 rounded text-[10px] font-medium"
+                                    title="First visible question starts this category's triage flow"
+                                  >
+                                    Entry
+                                  </span>
+                                )}
                                 <p
                                   className="text-gray-800 font-medium"
                                   style={{ fontSize: "0.85rem" }}
@@ -745,11 +828,31 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
+                                disabled={qi === 0}
+                                title="Move Question Up"
+                                aria-label={`Move question ${qi + 1} up`}
+                                onClick={() => moveQuestion(cluster.id, qi, -1)}
+                                className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={qi === cluster.questions.length - 1}
+                                title="Move Question Down"
+                                aria-label={`Move question ${qi + 1} down`}
+                                onClick={() => moveQuestion(cluster.id, qi, 1)}
+                                className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
                                 title="Edit Question"
                                 onClick={() =>
                                   openEditQuestion(cluster.id, q)
                                 }
-                                className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                                className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>

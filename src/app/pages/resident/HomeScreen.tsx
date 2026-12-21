@@ -11,6 +11,7 @@ import {
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../../services/localDB";
 import { MedicalDisclaimer } from "../../components/shared/MedicalDisclaimer";
+import { InstallPrompt } from "../../components/shared/InstallPrompt";
 import { useLanguage } from "../../context/LanguageContext";
 
 interface HomeScreenProps {
@@ -66,6 +67,9 @@ export function HomeScreen({
         </h1>
         <p className="text-sm text-[#475569]">{t.home.prompt}</p>
       </section>
+
+      {/* Non-blocking inline PWA install banner (HomeScreen only) */}
+      <InstallPrompt />
 
       {/* Offline reassurance strip */}
       {!isOnline && (
@@ -224,7 +228,7 @@ export function HomeScreen({
         <p className="text-sm text-[#475569] leading-relaxed">{tipOfTheDay}</p>
       </section>
 
-      <MedicalDisclaimer compact showDemoNote />
+      <MedicalDisclaimer compact showIndependenceNote />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   type ReactNode,
 } from "react";
 import { supabase } from "../utils/supabase/client";
@@ -15,10 +16,15 @@ import {
 } from "../utils/permissions";
 import {
   getDemoActorProfile,
+  demoSandbox,
   resetDemoSandbox,
 } from "../services/demoSandbox";
-
-const DEMO_ROLE_STORAGE_KEY = "tala_demo_role";
+import {
+  DEMO_ROLE_STORAGE_KEY,
+  SANDBOX_CHANGED_EVENT,
+  isSandboxUnlocked,
+  syncSandboxFromUrl,
+} from "../utils/sandboxGate";
 
 export interface BHWUser {
   id: string;
@@ -28,6 +34,129 @@ export interface BHWUser {
   avatar_url?: string;
   role: UserRole;
   is_active: boolean;
+}
+
+export type ProfileCheckOutcome =
+  | { status: "active"; user: BHWUser }
+  | { status: "deactivated"; error: string }
+  | { status: "transient_error"; error: string };
+
+export const CONNECTION_VERIFY_ERROR_MESSAGE =
+  "Could not verify staff account status. Please check your connection.";
+
+/**
+ * Pure classification of a `bhw_users` verification result so offline/network
+ * or transient DB errors are NEVER misclassified as account deactivation.
+ */
+export function classifyProfileVerification(params: {
+  data: Record<string, unknown> | null;
+  error: { message?: string; code?: string; status?: number } | null;
+  thrownError?: unknown;
+}): ProfileCheckOutcome {
+  if (params.thrownError) {
+    return {
+      status: "transient_error",
+      error: CONNECTION_VERIFY_ERROR_MESSAGE,
+    };
+  }
+
+  if (params.error) {
+    // Only explicit PostgREST empty-row code (PGRST116) indicates missing/RLS-hidden row.
+    // Network failures, 5xx, timeouts, or JWT transport errors are transient.
+    if (params.error.code === "PGRST116") {
+      return {
+        status: "deactivated",
+        error: DEACTIVATED_ACCOUNT_MESSAGE,
+      };
+    }
+    return {
+      status: "transient_error",
+      error: CONNECTION_VERIFY_ERROR_MESSAGE,
+    };
+  }
+
+  const parsedRole = normalizeUserRole(params.data?.role);
+  const isActive = params.data?.is_active === true;
+
+  if (!params.data || !isActive || !parsedRole) {
+    return {
+      status: "deactivated",
+      error: DEACTIVATED_ACCOUNT_MESSAGE,
+    };
+  }
+
+  return {
+    status: "active",
+    user: {
+      id: String(params.data.id),
+      full_name: String(
+        params.data.full_name || params.data.email || "Staff Member",
+      ),
+      email: String(params.data.email || ""),
+      barangay: String(params.data.barangay || ""),
+      avatar_url:
+        typeof params.data.avatar_url === "string"
+          ? params.data.avatar_url
+          : undefined,
+      role: parsedRole,
+      is_active: true,
+    },
+  };
+}
+
+/**
+ * Resolves the next `BHWUser | null` state given a profile check outcome and
+ * whether an existing verified session should be preserved on transient/offline errors.
+ */
+export function resolveSessionAfterProfileCheck(params: {
+  outcome: ProfileCheckOutcome;
+  currentUser: BHWUser | null;
+  preserveOnTransientError: boolean;
+}): {
+  nextUser: BHWUser | null;
+  shouldSignOut: boolean;
+  notice: string | null;
+  ok: boolean;
+  error?: string;
+} {
+  const { outcome, currentUser, preserveOnTransientError } = params;
+
+  if (outcome.status === "active") {
+    return {
+      nextUser: outcome.user,
+      shouldSignOut: false,
+      notice: null,
+      ok: true,
+    };
+  }
+
+  if (outcome.status === "deactivated") {
+    return {
+      nextUser: null,
+      shouldSignOut: true,
+      notice: outcome.error,
+      ok: false,
+      error: outcome.error,
+    };
+  }
+
+  // Transient / offline error: never sign out or show DEACTIVATED_ACCOUNT_MESSAGE.
+  if (preserveOnTransientError && currentUser) {
+    return {
+      nextUser: currentUser,
+      shouldSignOut: false,
+      notice: null,
+      ok: true,
+    };
+  }
+
+  return {
+    nextUser: null,
+    shouldSignOut: false,
+    notice: null,
+    ok: false,
+    error: outcome.error,
+  };
 }
 
 interface AuthContextType {
@@ -50,6 +179,10 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 function readStoredDemoRole(): UserRole | null {
   try {
+    if (!isSandboxUnlocked()) {
+      sessionStorage.removeItem(DEMO_ROLE_STORAGE_KEY);
+      return null;
+    }
     return normalizeUserRole(sessionStorage.getItem(DEMO_ROLE_STORAGE_KEY));
   } catch {
     return null;
@@ -73,17 +206,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const userRef = useRef<BHWUser | null>(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
 
   /**
    * Loads and validates the staff member's `bhw_users` row.
-   * Fail-closed security: if the row is missing, has `is_active === false`,
-   * or has an unrecognized role, signs the user out immediately so deactivated
-   * accounts cannot access the admin portal.
+   * - Genuine deactivation (`is_active === false` or RLS-filtered missing row):
+   *   signs out immediately and surfaces `DEACTIVATED_ACCOUNT_MESSAGE`.
+   * - Offline / transient network errors: NEVER signs out or shows a fake
+   *   deactivation notice; preserves an already-verified session during tab focus.
    */
   const loadAndValidateProfile = useCallback(
-    async (userId: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      userId: string,
+      options?: { preserveOnTransientError?: boolean },
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const preserveOnTransientError =
+        options?.preserveOnTransientError ?? false;
+
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.onLine === false &&
+        preserveOnTransientError &&
+        userRef.current
+      ) {
+        return { ok: true };
+      }
+
+      let outcome: ProfileCheckOutcome;
       try {
         const fetchPromise = supabase
           .from("bhw_users")
@@ -97,52 +252,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = (await Promise.race([
           fetchPromise,
           timeoutPromise,
-        ])) as { data: Record<string, unknown> | null; error: { message: string } | null };
-
-        if (error) {
-          console.error("[TALA Auth] Failed to verify staff profile:", error.message);
-          await supabase.auth.signOut();
-          setUser(null);
-          setIsDemoMode(false);
-          setAuthNotice(DEACTIVATED_ACCOUNT_MESSAGE);
-          return { ok: false, error: DEACTIVATED_ACCOUNT_MESSAGE };
-        }
-
-        const parsedRole = normalizeUserRole(data?.role);
-        const isActive = data?.is_active === true;
-
-        if (!data || !isActive || !parsedRole) {
-          await supabase.auth.signOut();
-          setUser(null);
-          setIsDemoMode(false);
-          setAuthNotice(DEACTIVATED_ACCOUNT_MESSAGE);
-          return { ok: false, error: DEACTIVATED_ACCOUNT_MESSAGE };
-        }
-
-        const validatedUser: BHWUser = {
-          id: String(data.id),
-          full_name: String(data.full_name || data.email || "Staff Member"),
-          email: String(data.email || ""),
-          barangay: String(data.barangay || "Demo Community"),
-          avatar_url:
-            typeof data.avatar_url === "string" ? data.avatar_url : undefined,
-          role: parsedRole,
-          is_active: true,
+        ])) as {
+          data: Record<string, unknown> | null;
+          error: { message?: string; code?: string; status?: number } | null;
         };
 
-        setUser(validatedUser);
-        setIsDemoMode(false);
-        setAuthNotice(null);
-        return { ok: true };
-      } catch (err) {
-        console.error("[TALA Auth] Profile verification timeout or error:", err);
-        // Fail closed: do not grant admin access without a verified active profile.
-        setUser(null);
-        return {
-          ok: false,
-          error: "Could not verify staff account status. Please check your connection.",
-        };
+        outcome = classifyProfileVerification({ data, error });
+      } catch (thrownError) {
+        console.error(
+          "[TALA Auth] Profile verification timeout or network error:",
+          thrownError,
+        );
+        outcome = classifyProfileVerification({
+          data: null,
+          error: null,
+          thrownError,
+        });
       }
+
+      const resolved = resolveSessionAfterProfileCheck({
+        outcome,
+        currentUser: userRef.current,
+        preserveOnTransientError,
+      });
+
+      if (resolved.shouldSignOut) {
+        await supabase.auth.signOut();
+        setIsDemoMode(false);
+      }
+
+      if (resolved.nextUser !== userRef.current) {
+        setUser(resolved.nextUser);
+      }
+      if (resolved.ok) {
+        setIsDemoMode(false);
+      }
+      if (resolved.notice !== null) {
+        setAuthNotice(resolved.notice);
+      } else if (outcome.status === "active") {
+        setAuthNotice(null);
+      }
+
+      return { ok: resolved.ok, error: resolved.error };
     },
     [],
   );
@@ -152,6 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const initAuth = async () => {
       try {
+        syncSandboxFromUrl();
         const storedDemoRole = readStoredDemoRole();
         if (storedDemoRole) {
           if (mounted) {
@@ -164,7 +316,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         const sessionPromise = supabase.auth.getSession();
         const timeoutPromise = new Promise<{ data: { session: null } }>(
-          (resolve) => setTimeout(() => resolve({ data: { session: null } }), 5000),
+          (resolve) =>
+            setTimeout(() => resolve({ data: { session: null } }), 5000),
         );
 
         const {
@@ -172,7 +325,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } = await Promise.race([sessionPromise, timeoutPromise]);
 
         if (session?.user && mounted) {
-          await loadAndValidateProfile(session.user.id);
+          await loadAndValidateProfile(session.user.id, {
+            preserveOnTransientError: false,
+          });
         }
       } catch (err) {
         console.error("[TALA Auth] Init error:", err);
@@ -189,7 +344,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (readStoredDemoRole()) return;
       if (event === "SIGNED_IN" && session?.user) {
-        await loadAndValidateProfile(session.user.id);
+        await loadAndValidateProfile(session.user.id, {
+          preserveOnTransientError: Boolean(userRef.current),
+        });
       } else if (event === "SIGNED_OUT") {
         setUser(null);
         setIsDemoMode(false);
@@ -198,25 +355,77 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const handleVisibilityChange = async () => {
       if (readStoredDemoRole()) return;
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
+      try {
         const {
           data: { session },
         } = await supabase.auth.getSession();
         if (session?.user) {
-          await loadAndValidateProfile(session.user.id);
+          await loadAndValidateProfile(session.user.id, {
+            preserveOnTransientError: true,
+          });
         }
+      } catch (err) {
+        console.warn("[TALA Auth] Skipping tab-focus recheck while offline:", err);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    const handleProfileUpdated = () => {
+      const current = userRef.current;
+      if (!current) return;
+      const demoRole = readStoredDemoRole();
+      if (demoRole) {
+        const refreshed = demoSandbox
+          .getStaff()
+          .find((s) => s.id === current.id);
+        if (refreshed) {
+          setUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  full_name: refreshed.full_name,
+                  barangay: refreshed.barangay,
+                }
+              : prev,
+          );
+        }
+        return;
+      }
+      void loadAndValidateProfile(current.id, {
+        preserveOnTransientError: true,
+      });
+    };
+    window.addEventListener("profileUpdated", handleProfileUpdated);
+
+    const handleSandboxChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ unlocked: boolean }>).detail;
+      if (detail && !detail.unlocked) {
+        resetDemoSandbox();
+        setIsDemoMode((wasDemo) => {
+          if (wasDemo) {
+            setUser(null);
+          }
+          return false;
+        });
+      }
+    };
+    window.addEventListener(SANDBOX_CHANGED_EVENT, handleSandboxChanged);
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("profileUpdated", handleProfileUpdated);
+      window.removeEventListener(SANDBOX_CHANGED_EVENT, handleSandboxChanged);
     };
   }, [loadAndValidateProfile]);
 
   const enterDemoMode = useCallback((role: UserRole) => {
+    if (!isSandboxUnlocked()) return;
     try {
       sessionStorage.setItem(DEMO_ROLE_STORAGE_KEY, role);
     } catch {
@@ -231,7 +440,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       try {
-        // Exit demo sandbox before real Supabase sign-in
         try {
           sessionStorage.removeItem(DEMO_ROLE_STORAGE_KEY);
         } catch {
@@ -246,13 +454,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
 
         if (error) return { success: false, error: error.message };
-        if (!data.user) return { success: false, error: "Login failed. Try again." };
+        if (!data.user)
+          return { success: false, error: "Login failed. Try again." };
 
-        const verified = await loadAndValidateProfile(data.user.id);
+        const verified = await loadAndValidateProfile(data.user.id, {
+          preserveOnTransientError: false,
+        });
         if (!verified.ok) {
           return {
             success: false,
-            error: verified.error || DEACTIVATED_ACCOUNT_MESSAGE,
+            error: verified.error || CONNECTION_VERIFY_ERROR_MESSAGE,
           };
         }
 

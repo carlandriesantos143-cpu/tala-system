@@ -176,7 +176,7 @@ export function Header({ title, onNavigate }: HeaderProps) {
         <h2 className="text-[#0F172A] font-semibold text-lg">{title}</h2>
         {isDemoMode && (
           <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] font-mono text-[11px]">
-            Demo Mode
+            Sandbox Preview
           </span>
         )}
       </div>
@@ -298,7 +298,7 @@ export function Header({ title, onNavigate }: HeaderProps) {
         >
           <LogOut className="w-4 h-4" />
           <span className="hidden sm:inline">
-            {isDemoMode ? "Exit Demo" : "Logout"}
+            {isDemoMode ? "Exit Sandbox" : "Logout"}
           </span>
         </button>
       </div>

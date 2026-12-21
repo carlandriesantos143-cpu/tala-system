@@ -1,6 +1,6 @@
 import { useState } from "react";
 import React from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import {
   Mail,
   Lock,
@@ -13,11 +13,14 @@ import {
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useSandboxUnlocked } from "../hooks/useConnectivity";
 import type { UserRole } from "../utils/permissions";
 import logo from "/StarIcon-green.svg";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const sandboxUnlocked = useSandboxUnlocked(location.search);
   const { login, enterDemoMode, authNotice, clearAuthNotice } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -89,10 +92,7 @@ const handleSubmit = async (e: React.FormEvent) => {
               TALA Staff Portal
             </h1>
             <p className="text-sm text-[#475569] mt-1">
-              Community Health Staff Sign In
-            </p>
-            <p className="text-xs font-mono text-[#64748B] mt-2">
-              Community Health Station (Demo)
+              Authorized Health Staff Sign In
             </p>
           </div>
 
@@ -126,7 +126,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                     setError("");
                     clearAuthNotice();
                   }}
-                  placeholder="staff@tala-health.demo"
+                  placeholder="staff@tala-health.org"
                   className="w-full pl-11 pr-4 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] transition-colors duration-150"
                   autoComplete="email"
                 />
@@ -187,41 +187,43 @@ const handleSubmit = async (e: React.FormEvent) => {
               )}
             </button>
 
-            {/* 1-Click Recruiter / Portfolio Demo Sandbox */}
-            <div className="pt-4 border-t border-[#E2E8F0] space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="h-px flex-1 bg-[#E2E8F0]" />
-                <span className="text-[11px] font-medium text-[#64748B]">
-                  Or explore RBAC sandbox
-                </span>
-                <div className="h-px flex-1 bg-[#E2E8F0]" />
-              </div>
+            {/* Sandbox Preview Role Switcher (?sandbox=1 only) */}
+            {sandboxUnlocked && (
+              <div className="pt-4 border-t border-[#E2E8F0] space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-[#E2E8F0]" />
+                  <span className="text-[11px] font-medium text-[#64748B]">
+                    Sandbox Preview
+                  </span>
+                  <div className="h-px flex-1 bg-[#E2E8F0]" />
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin("health_staff")}
-                  className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                >
-                  <UserCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
-                  <span>Demo as Health Staff</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin("super_admin")}
-                  className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
-                  <span>Demo as Super Admin</span>
-                </button>
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDemoLogin("health_staff")}
+                    className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                  >
+                    <UserCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <span>Preview Health Staff</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDemoLogin("super_admin")}
+                    className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <span>Preview Super Admin</span>
+                  </button>
+                </div>
 
-              <p className="text-[11px] text-[#64748B] text-center leading-snug">
-                Opens an isolated local sandbox to test 3-tier RBAC without an
-                account. Changes never write to live Supabase and reset on
-                reload.
-              </p>
-            </div>
+                <p className="text-[11px] text-[#64748B] text-center leading-snug">
+                  Opens an isolated local sandbox to test 3-tier RBAC without an
+                  account. Changes never write to live Supabase and reset on
+                  reload.
+                </p>
+              </div>
+            )}
           </form>
         </div>
 
@@ -234,7 +236,7 @@ const handleSubmit = async (e: React.FormEvent) => {
             </span>
           </div>
           <p className="text-[11px] font-mono text-[#64748B]">
-            Demo Environment. Not affiliated with any official LGU or DOH office.
+            Independent public health guide · Not affiliated with DOH or any LGU.
           </p>
         </div>
       </div>

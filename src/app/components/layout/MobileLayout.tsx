@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { HomeScreen } from "../../pages/resident/HomeScreen";
 import { TriageFlow } from "../../pages/resident/TriageFlow";
@@ -12,7 +12,10 @@ import {
   SYNCED_EVENT,
   syncIfEligible,
 } from "../../services/syncService";
-import { useOfflineStatus } from "../../hooks/useConnectivity";
+import {
+  useOfflineStatus,
+  useSandboxUnlocked,
+} from "../../hooks/useConnectivity";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   Home,
@@ -40,6 +43,8 @@ export function MobileLayout() {
   } = useOfflineStatus();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
+  const sandboxUnlocked = useSandboxUnlocked(location.search);
 
   // Refresh local IndexedDB cache when the resident returns to the app.
   useEffect(() => {
@@ -138,7 +143,7 @@ export function MobileLayout() {
               TALA
             </span>
             <span className="text-[11px] text-[#64748B] block truncate">
-              {t.common.communityDemoSub}
+              {t.common.appSubtitle}
             </span>
           </div>
         </button>
@@ -190,20 +195,22 @@ export function MobileLayout() {
           )}
         </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={simulatedOffline}
-          onClick={() => void handleToggleSimOffline()}
-          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-md border text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
-            simulatedOffline
-              ? "bg-[#FFFBEB] border-[#D97706] text-[#92400E]"
-              : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#0F766E] hover:text-[#0F766E]"
-          }`}
-        >
-          <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span className="whitespace-nowrap">{t.trustBar.simulateOffline}</span>
-        </button>
+        {sandboxUnlocked && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={simulatedOffline}
+            onClick={() => void handleToggleSimOffline()}
+            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-md border text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
+              simulatedOffline
+                ? "bg-[#FFFBEB] border-[#D97706] text-[#92400E]"
+                : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#0F766E] hover:text-[#0F766E]"
+            }`}
+          >
+            <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">{t.trustBar.simulateOffline}</span>
+          </button>
+        )}
       </div>
 
       {/* Screen content */}

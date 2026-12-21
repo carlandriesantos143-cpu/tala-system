@@ -1,16 +1,21 @@
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { ArrowRight, ShieldCheck, WifiOff, CloudOff } from "lucide-react";
 import { toast } from "sonner";
 import { MedicalDisclaimer } from "../components/shared/MedicalDisclaimer";
 import { LanguageToggle } from "../components/shared/LanguageToggle";
 import { useLanguage } from "../context/LanguageContext";
-import { useOfflineStatus } from "../hooks/useConnectivity";
+import {
+  useOfflineStatus,
+  useSandboxUnlocked,
+} from "../hooks/useConnectivity";
 
 const logo = "/StarIcon-green.svg";
 
 export function LandingPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useLanguage();
+  const sandboxUnlocked = useSandboxUnlocked(location.search);
   const { simulatedOffline, pendingOutboxCount, toggleSimulatedOffline } =
     useOfflineStatus();
 
@@ -38,7 +43,7 @@ export function LandingPage() {
               TALA
             </span>
             <span className="text-[11px] font-mono text-[#64748B] block truncate">
-              {t.common.demoEnvironment}
+              {t.common.appSubtitle}
             </span>
           </div>
         </div>
@@ -82,7 +87,7 @@ export function LandingPage() {
           </div>
         </div>
 
-        <div className="space-y-3 pt-1">
+        <div className="pt-1">
           <button
             type="button"
             onClick={() => navigate("/app")}
@@ -91,53 +96,56 @@ export function LandingPage() {
             <span>{t.landing.openGuideCta}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
+        </div>
 
+        {/* Sandbox-gated Offline Simulator Bar (?sandbox=1 only) */}
+        {sandboxUnlocked && (
+          <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5">
+                <CloudOff className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                <span>{t.trustBar.simulateOffline}</span>
+                {pendingOutboxCount > 0 && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706]">
+                    {pendingOutboxCount} {t.trustBar.queuedSuffix}
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
+                {t.landing.simulateOfflineHint}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={simulatedOffline}
+              onClick={() => void handleToggleSimOffline()}
+              className={`shrink-0 min-h-[40px] px-3 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                simulatedOffline
+                  ? "bg-[#D97706] border-[#D97706] text-white"
+                  : "bg-white border-[#E2E8F0] text-[#0F172A] hover:border-[#0F766E]"
+              }`}
+            >
+              {simulatedOffline ? "ON" : "OFF"}
+            </button>
+          </div>
+        )}
+      </section>
+
+      <footer className="space-y-3 pt-4">
+        <MedicalDisclaimer compact />
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <p className="text-[11px] font-mono text-[#64748B] leading-snug">
+            {t.landing.footerLine}
+          </p>
           <button
             type="button"
             onClick={() => navigate("/login")}
-            className="w-full min-h-[48px] px-5 py-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] font-medium text-sm transition-colors duration-150 cursor-pointer"
+            className="text-[11px] font-medium text-[#64748B] hover:text-[#0F766E] underline underline-offset-2 transition-colors duration-150 cursor-pointer py-1"
           >
             {t.landing.staffPortalCta}
           </button>
         </div>
-
-        {/* Interactive Demo Offline Simulator Bar */}
-        <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5">
-              <CloudOff className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-              <span>{t.trustBar.simulateOffline}</span>
-              {pendingOutboxCount > 0 && (
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706]">
-                  {pendingOutboxCount} {t.trustBar.queuedSuffix}
-                </span>
-              )}
-            </p>
-            <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
-              {t.landing.simulateOfflineHint}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={simulatedOffline}
-            onClick={() => void handleToggleSimOffline()}
-            className={`shrink-0 min-h-[40px] px-3 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
-              simulatedOffline
-                ? "bg-[#D97706] border-[#D97706] text-white"
-                : "bg-white border-[#E2E8F0] text-[#0F172A] hover:border-[#0F766E]"
-            }`}
-          >
-            {simulatedOffline ? "ON" : "OFF"}
-          </button>
-        </div>
-      </section>
-
-      <footer className="space-y-3 pt-4">
-        <MedicalDisclaimer compact showDemoNote />
-        <p className="text-[11px] font-mono text-[#64748B] text-center">
-          {t.landing.footerLine}
-        </p>
       </footer>
     </main>
   );

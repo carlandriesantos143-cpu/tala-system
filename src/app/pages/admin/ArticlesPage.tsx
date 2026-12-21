@@ -20,6 +20,12 @@ type ArticleForm = Pick<Article, "title" | "content" | "category" | "status">;
 
 const categories = ["Prevention", "First Aid", "Nutrition", "Vaccination", "Chronic Care", "Maternal Health"];
 
+function normalizeCategory(raw: string | null | undefined): string {
+  if (!raw) return "Prevention";
+  if (raw === "Chronic") return "Chronic Care";
+  return raw;
+}
+
 const emptyForm: ArticleForm = { title: "", content: "", category: "Prevention", status: "Draft" };
 
 export function ArticlesPage() {
@@ -33,6 +39,8 @@ export function ArticlesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // 1. Fetch articles (Demo Sandbox or Supabase health_articles)
   const fetchArticles = async () => {
@@ -43,7 +51,7 @@ export function ArticlesPage() {
           id: item.id,
           title: item.title,
           content: item.content,
-          category: item.category || "Prevention",
+          category: normalizeCategory(item.category),
           status: item.status,
           date: new Date(item.created_at).toISOString().split("T")[0],
           created_by: item.created_by,
@@ -63,7 +71,7 @@ export function ArticlesPage() {
         id: item.id,
         title: item.title,
         content: item.content,
-        category: item.category || "Prevention", 
+        category: normalizeCategory(item.category),
         status: item.status as "Published" | "Draft",
         date: new Date(item.created_at).toISOString().split("T")[0],
         created_by: item.created_by
@@ -95,29 +103,43 @@ export function ArticlesPage() {
   };
 
   const openEdit = (article: Article) => {
-    setForm({ title: article.title, content: article.content, category: article.category, status: article.status });
+    setForm({
+      title: article.title,
+      content: article.content,
+      category: normalizeCategory(article.category),
+      status: article.status,
+    });
     setEditingId(article.id);
     setShowModal(true);
   };
 
   // 2. Save or Update Article to Supabase
   const handleSave = async () => {
-    if (!form.title.trim()) {
+    const trimmedTitle = form.title.trim();
+    const trimmedContent = form.content.trim();
+    if (!trimmedTitle) {
       toast.error("Article title is required.");
+      return;
+    }
+    if (!trimmedContent) {
+      toast.error("Article content is required.");
       return;
     }
     if (!user) {
       toast.error("You must be logged in to save.");
       return;
     }
-    
+    if (saving) return;
+
+    const normalizedCategory = normalizeCategory(form.category);
+    setSaving(true);
     try {
       if (isDemoMode) {
         demoSandbox.saveArticle(
           {
-            title: form.title,
-            content: form.content,
-            category: form.category,
+            title: trimmedTitle,
+            content: trimmedContent,
+            category: normalizedCategory,
             status: form.status,
             created_by: user.id,
           },
@@ -135,39 +157,54 @@ export function ArticlesPage() {
       }
 
       if (editingId) {
-         // UPDATE existing article
-        const { error } = await supabase
-          .from('health_articles')
+        // UPDATE existing article and verify a row was actually modified
+        const { data: updatedRows, error } = await supabase
+          .from("health_articles")
           .update({
-            title: form.title,
-            content: form.content,
-            category: form.category,
-            status: form.status
+            title: trimmedTitle,
+            content: trimmedContent,
+            category: normalizedCategory,
+            status: form.status,
           })
-          .eq('id', editingId);
+          .eq("id", editingId)
+          .select("id");
 
-          if (error) throw error;
+        if (error) throw error;
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(
+            "Update was rejected by database permissions or the article no longer exists.",
+          );
+        }
       } else {
         // INSERT new article
-        const { error } = await supabase
-          .from('health_articles')
-          .insert([{
-             title: form.title,
-             content: form.content,
-             category: form.category,
-             status: form.status,
-             created_by: user.id
-          }]);
-          
-          if (error) throw error;
+        const { data: insertedRows, error } = await supabase
+          .from("health_articles")
+          .insert([
+            {
+              title: trimmedTitle,
+              content: trimmedContent,
+              category: normalizedCategory,
+              status: form.status,
+              created_by: user.id,
+            },
+          ])
+          .select("id");
+
+        if (error) throw error;
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error("Insert was rejected by database permissions.");
+        }
       }
-      
+
       await fetchArticles();
       setShowModal(false);
       toast.success(editingId ? "Article updated." : "Article saved.");
-    } catch (error: any) {
-       console.error('Error saving article:', error);
-       toast.error(`Failed to save article: ${error.message ?? "Unknown error"}`);
+    } catch (error: unknown) {
+      console.error("Error saving article:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to save article: ${msg}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -178,33 +215,44 @@ export function ArticlesPage() {
       setDeleteConfirm(null);
       return;
     }
+    if (deletingId) return;
 
+    setDeletingId(id);
     try {
-       if (isDemoMode) {
-         demoSandbox.deleteArticle(id, {
-           id: user.id,
-           email: user.email,
-           role: user.role,
-         });
-         await fetchArticles();
-         setDeleteConfirm(null);
-         toast.success("Article deleted from Demo Sandbox.");
-         return;
-       }
+      if (isDemoMode) {
+        demoSandbox.deleteArticle(id, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        await fetchArticles();
+        setDeleteConfirm(null);
+        toast.success("Article deleted from Demo Sandbox.");
+        return;
+      }
 
-       const { error } = await supabase
-         .from('health_articles')
-         .delete()
-         .eq('id', id);
+      const { data: deletedRows, error } = await supabase
+        .from("health_articles")
+        .delete()
+        .eq("id", id)
+        .select("id");
 
-       if (error) throw error;
-       
-       await fetchArticles();
-       setDeleteConfirm(null);
-       toast.success("Article deleted.");
-    } catch (error: any) {
-       console.error('Error deleting article:', error);
-       toast.error(`Failed to delete article: ${error.message ?? "Unknown error"}`);
+      if (error) throw error;
+      if (!deletedRows || deletedRows.length === 0) {
+        throw new Error(
+          "Delete was rejected by database permissions or the article no longer exists.",
+        );
+      }
+
+      await fetchArticles();
+      setDeleteConfirm(null);
+      toast.success("Article deleted.");
+    } catch (error: unknown) {
+      console.error("Error deleting article:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to delete article: ${msg}`);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -336,16 +384,21 @@ export function ArticlesPage() {
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => handleDelete(article.id)}
-                            className="px-2 py-1 bg-red-600 text-white rounded-lg cursor-pointer"
+                            disabled={deletingId === article.id}
+                            onClick={() => void handleDelete(article.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-[#DC2626] text-white rounded-lg cursor-pointer disabled:opacity-60"
                             style={{ fontSize: "0.7rem" }}
                           >
+                            {deletingId === article.id && (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            )}
                             Confirm
                           </button>
                           <button
                             type="button"
+                            disabled={deletingId === article.id}
                             onClick={() => setDeleteConfirm(null)}
-                            className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer"
+                            className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer disabled:opacity-60"
                             style={{ fontSize: "0.7rem" }}
                           >
                             Cancel
@@ -378,8 +431,16 @@ export function ArticlesPage() {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6 shadow-md" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50"
+          onClick={() => !saving && setShowModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-gray-800">{editingId ? "Edit Article" : "Add New Article"}</h3>
               <button type="button" onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer" aria-label="Close Modal">
@@ -445,19 +506,26 @@ export function ArticlesPage() {
 
             <div className="flex justify-end gap-3 mt-6">
               <button
+                type="button"
+                disabled={saving}
                 onClick={() => setShowModal(false)}
-                className="px-5 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
-                style={{ fontSize: "0.875rem" }}
+                className="px-5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer disabled:opacity-60 text-sm"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 title="Save Article"
-                onClick={handleSave}
-                className="px-5 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium"
               >
-                {editingId ? "Save Changes" : "Create Article"}
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {saving
+                  ? "Saving..."
+                  : editingId
+                    ? "Save Changes"
+                    : "Create Article"}
               </button>
             </div>
           </div>

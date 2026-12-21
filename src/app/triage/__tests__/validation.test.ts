@@ -1,13 +1,32 @@
 import { describe, it, expect } from "vitest";
 import { validateTriageConfig } from "../validation";
-import type { TriageFlowData, Urgency, BranchOutcome, ResultConfig } from "../types";
+import type {
+  TriageFlowData,
+  Urgency,
+  BranchOutcome,
+  BranchTarget,
+  ResultConfig,
+} from "../types";
 
 const rc = (u: Urgency): ResultConfig => ({
-  urgency: u, title: "", description: "", defaultAction: "", escalationNote: "", color: "",
+  urgency: u,
+  title: "",
+  description: "",
+  defaultAction: "",
+  escalationNote: "",
+  color: "",
 });
 
-const br = (u: Urgency, ageEscalations?: BranchOutcome["ageEscalations"]): BranchOutcome => ({
-  label: "", urgency: u, action: "", target: { type: "result", urgency: u }, ageEscalations,
+const br = (
+  u: Urgency,
+  ageEscalations?: BranchOutcome["ageEscalations"],
+  target?: BranchTarget,
+): BranchOutcome => ({
+  label: "",
+  urgency: u,
+  action: "",
+  target: target ?? { type: "result", urgency: u },
+  ageEscalations,
 });
 
 // A minimal, fully-valid config to mutate per test.
@@ -22,19 +41,64 @@ const base = (): TriageFlowData => ({
       id: 1,
       name: "Fever",
       description: "",
-      questions: [{ id: 101, question: "High fever?", yesBranch: br("Urgent"), noBranch: br("Non-Urgent") }],
+      questions: [
+        {
+          id: 101,
+          question: "High fever?",
+          yesBranch: br("Urgent"),
+          noBranch: br("Non-Urgent"),
+        },
+      ],
     },
   ],
-  resultConfigs: [rc("Emergency"), rc("Urgent"), rc("Semi-Urgent"), rc("Non-Urgent")],
+  resultConfigs: [
+    rc("Emergency"),
+    rc("Urgent"),
+    rc("Semi-Urgent"),
+    rc("Non-Urgent"),
+  ],
 });
 
-const errors = (d: TriageFlowData) => validateTriageConfig(d).filter((i) => i.level === "error");
-const warnings = (d: TriageFlowData) => validateTriageConfig(d).filter((i) => i.level === "warning");
+const errors = (d: TriageFlowData) =>
+  validateTriageConfig(d).filter((i) => i.level === "error");
+const warnings = (d: TriageFlowData) =>
+  validateTriageConfig(d).filter((i) => i.level === "warning");
 
 describe("validateTriageConfig — valid baseline", () => {
   it("reports no errors and no warnings for a complete config", () => {
     expect(errors(base())).toHaveLength(0);
     expect(warnings(base())).toHaveLength(0);
+  });
+
+  it("allows an acyclic diamond DAG without false-positive cycle errors", () => {
+    const d = base();
+    d.symptomClusters[0].questions = [
+      {
+        id: 101,
+        question: "Q1",
+        yesBranch: br("Urgent", undefined, { type: "question", questionId: 102 }),
+        noBranch: br("Non-Urgent", undefined, { type: "question", questionId: 103 }),
+      },
+      {
+        id: 102,
+        question: "Q2",
+        yesBranch: br("Urgent"),
+        noBranch: br("Semi-Urgent", undefined, { type: "question", questionId: 104 }),
+      },
+      {
+        id: 103,
+        question: "Q3",
+        yesBranch: br("Semi-Urgent", undefined, { type: "question", questionId: 104 }),
+        noBranch: br("Non-Urgent"),
+      },
+      {
+        id: 104,
+        question: "Q4",
+        yesBranch: br("Urgent"),
+        noBranch: br("Non-Urgent"),
+      },
+    ];
+    expect(errors(d)).toHaveLength(0);
   });
 });
 
@@ -42,6 +106,22 @@ describe("validateTriageConfig — errors (block save)", () => {
   it("flags when no age group is enabled", () => {
     const d = base();
     d.ageGroups[0].enabled = false;
+    expect(errors(d).some((i) => i.step === 2)).toBe(true);
+  });
+
+  it("flags when no user types are enabled", () => {
+    const d = base();
+    d.userTypes[0].enabled = false;
+    expect(
+      errors(d).some(
+        (i) => i.step === 2 && i.message.toLowerCase().includes("user type"),
+      ),
+    ).toBe(true);
+  });
+
+  it("flags when userTypes array is empty", () => {
+    const d = base();
+    d.userTypes = [];
     expect(errors(d).some((i) => i.step === 2)).toBe(true);
   });
 
@@ -56,6 +136,90 @@ describe("validateTriageConfig — errors (block save)", () => {
     d.resultConfigs = [rc("Urgent"), rc("Semi-Urgent"), rc("Non-Urgent")];
     expect(errors(d).some((i) => i.message.includes("Emergency"))).toBe(true);
   });
+
+  it("blocks save on a dangling question link", () => {
+    const d = base();
+    d.symptomClusters[0].questions[0].yesBranch.target = {
+      type: "question",
+      questionId: 999,
+    };
+    expect(
+      errors(d).some(
+        (i) => i.step === 4 && i.message.toLowerCase().includes("missing"),
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks save on a self-referencing question link (self-loop)", () => {
+    const d = base();
+    d.symptomClusters[0].questions[0].yesBranch.target = {
+      type: "question",
+      questionId: 101,
+    };
+    expect(
+      errors(d).some(
+        (i) => i.step === 4 && i.message.toLowerCase().includes("loop"),
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks save on a 2-node multi-question cycle (A -> B -> A)", () => {
+    const d = base();
+    d.symptomClusters[0].questions = [
+      {
+        id: 101,
+        question: "Fever > 39C?",
+        yesBranch: br("Urgent"),
+        noBranch: br("Non-Urgent", undefined, {
+          type: "question",
+          questionId: 102,
+        }),
+      },
+      {
+        id: 102,
+        question: "Chills present?",
+        yesBranch: br("Urgent", undefined, {
+          type: "question",
+          questionId: 101,
+        }),
+        noBranch: br("Non-Urgent"),
+      },
+    ];
+    expect(
+      errors(d).some(
+        (i) => i.step === 4 && i.message.toLowerCase().includes("cycle"),
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks save on a 3-node multi-question cycle (A -> B -> C -> A)", () => {
+    const d = base();
+    d.symptomClusters[0].questions = [
+      {
+        id: 101,
+        question: "Step A",
+        yesBranch: br("Urgent", undefined, { type: "question", questionId: 102 }),
+        noBranch: br("Non-Urgent"),
+      },
+      {
+        id: 102,
+        question: "Step B",
+        yesBranch: br("Urgent", undefined, { type: "question", questionId: 103 }),
+        noBranch: br("Non-Urgent"),
+      },
+      {
+        id: 103,
+        question: "Step C",
+        yesBranch: br("Urgent", undefined, { type: "question", questionId: 101 }),
+        noBranch: br("Non-Urgent"),
+      },
+    ];
+    expect(
+      errors(d).some(
+        (i) => i.step === 4 && i.message.toLowerCase().includes("cycle"),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("validateTriageConfig — warnings (allow save)", () => {
@@ -67,20 +231,15 @@ describe("validateTriageConfig — warnings (allow save)", () => {
 
   it("warns on an empty cluster", () => {
     const d = base();
-    d.symptomClusters.push({ id: 2, name: "Empty", description: "", questions: [] });
-    expect(warnings(d).some((i) => i.message.includes("walang tanong"))).toBe(true);
-  });
-
-  it("warns on a dangling question link", () => {
-    const d = base();
-    d.symptomClusters[0].questions[0].yesBranch.target = { type: "question", questionId: 999 };
-    expect(warnings(d).some((i) => i.message.includes("wala na"))).toBe(true);
-  });
-
-  it("warns on a self-referencing question link (loop)", () => {
-    const d = base();
-    d.symptomClusters[0].questions[0].yesBranch.target = { type: "question", questionId: 101 };
-    expect(warnings(d).some((i) => i.message.includes("loop"))).toBe(true);
+    d.symptomClusters.push({
+      id: 2,
+      name: "Empty",
+      description: "",
+      questions: [],
+    });
+    expect(
+      warnings(d).some((i) => i.message.toLowerCase().includes("no questions")),
+    ).toBe(true);
   });
 
   it("warns on an age escalation with no ages selected (no-op)", () => {
@@ -88,13 +247,20 @@ describe("validateTriageConfig — warnings (allow save)", () => {
     d.symptomClusters[0].questions[0].yesBranch.ageEscalations = [
       { ageGroupIds: [], urgency: "Emergency" },
     ];
-    expect(warnings(d).some((i) => i.message.includes("walang epekto"))).toBe(true);
+    expect(
+      warnings(d).some((i) => i.message.toLowerCase().includes("no effect")),
+    ).toBe(true);
   });
 
   // AGE DEAD-END LINT: an enabled age with zero applicable questions anywhere.
   it("warns when an enabled age group has no applicable questions", () => {
     const d = base();
-    d.ageGroups.push({ id: 2, label: "Infant", rangeDesc: "1-11 mo", enabled: true });
+    d.ageGroups.push({
+      id: 2,
+      label: "Infant",
+      rangeDesc: "1-11 mo",
+      enabled: true,
+    });
     d.symptomClusters[0].questions[0].ageGroupIds = [1]; // Adult only → Infant is stranded
     expect(warnings(d).some((i) => i.message.includes("Infant"))).toBe(true);
   });

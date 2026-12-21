@@ -6,36 +6,51 @@ export type IssueLevel = "error" | "warning";
 export interface ValidationIssue {
   level: IssueLevel;
   message: string;
-  step?: number; // 1–5: aling editor step ang puntahan para ayusin
+  step?: number; // 1–5: which editor step to open to resolve the issue
 }
 
 const trunc = (s: string, n = 34) =>
   s.length > n ? s.slice(0, n) + "…" : s;
 
 /**
- * Sinusuri ang buong triage config bago i-save. Ibinabalik ang listahan ng
- * mga isyu. Ang "error" ay bumabara sa pag-save (masisira ang resident flow);
- * ang "warning" ay pwedeng i-save pero dapat ipaalam sa admin.
- * Pure function — walang side effects, madaling i-unit-test.
+ * Validates the entire triage configuration prior to saving.
+ * - "error" blocks saving (would break resident triage traversal or leave dead states).
+ * - "warning" allows saving while alerting the Super Admin to potential gaps.
+ * Pure function with no side effects.
  */
 export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
   const enabledAges = data.ageGroups.filter((a) => a.enabled);
+  const enabledUserTypes = data.userTypes.filter((u) => u.enabled);
   const knownAgeIds = new Set(data.ageGroups.map((a) => a.id));
   const enabledAgeIds = new Set(enabledAges.map((a) => a.id));
   const resultUrgencies = new Set(data.resultConfigs.map((r) => r.urgency));
 
   // ── Step 1: Disclaimer ────────────────────────────────────
   if (!data.disclaimer || !data.disclaimer.trim()) {
-    issues.push({ level: "warning", message: "Walang disclaimer text na nakalagay.", step: 1 });
+    issues.push({
+      level: "warning",
+      message: "Disclaimer text is empty.",
+      step: 1,
+    });
   }
 
-  // ── Step 2: Age groups ────────────────────────────────────
+  // ── Step 2: Age groups & User types ───────────────────────
   if (enabledAges.length === 0) {
     issues.push({
       level: "error",
-      message: "Walang naka-enable na age group — hindi makakapag-proceed ang residente sa Step 2.",
+      message:
+        "No enabled age groups: residents cannot proceed past Step 2.",
+      step: 2,
+    });
+  }
+
+  if (enabledUserTypes.length === 0) {
+    issues.push({
+      level: "error",
+      message:
+        "No enabled user types: residents cannot select a profile in Step 2.",
       step: 2,
     });
   }
@@ -44,7 +59,8 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
   if (!resultUrgencies.has("Emergency")) {
     issues.push({
       level: "error",
-      message: "Walang 'Emergency' na result config — mababalangko ang result screen kapag may na-detect na red flag.",
+      message:
+        "Missing 'Emergency' result configuration: red-flag outcomes would render blank.",
       step: 5,
     });
   }
@@ -52,7 +68,7 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
     if (!resultUrgencies.has(u)) {
       issues.push({
         level: "warning",
-        message: `Walang '${u}' na result config — gagamit ng generic na "consult BHW" fallback.`,
+        message: `Missing '${u}' result configuration: residents will see a generic consult fallback.`,
         step: 5,
       });
     }
@@ -62,7 +78,8 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
   if (data.symptomClusters.length === 0) {
     issues.push({
       level: "error",
-      message: "Walang symptom category — walang assessment na tatakbo sa Step 4.",
+      message:
+        "No symptom categories configured: Step 4 has no assessment paths.",
       step: 4,
     });
   }
@@ -70,22 +87,39 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
   const checkAgeRefs = (ids: number[] | undefined, ctx: string) => {
     for (const gid of ids ?? []) {
       if (!knownAgeIds.has(gid)) {
-        issues.push({ level: "warning", message: `${ctx} ay tumutukoy sa age group na wala na.`, step: 4 });
+        issues.push({
+          level: "warning",
+          message: `${ctx} references an age group that no longer exists.`,
+          step: 4,
+        });
       } else if (!enabledAgeIds.has(gid)) {
-        issues.push({ level: "warning", message: `${ctx} ay tumutukoy sa naka-disable na age group.`, step: 4 });
+        issues.push({
+          level: "warning",
+          message: `${ctx} references a disabled age group.`,
+          step: 4,
+        });
       }
     }
   };
 
   for (const c of data.symptomClusters) {
     if (c.questions.length === 0) {
-      issues.push({ level: "warning", message: `Category "${c.name}" ay walang tanong.`, step: 4 });
+      issues.push({
+        level: "warning",
+        message: `Category "${c.name}" has no questions.`,
+        step: 4,
+      });
     }
     checkAgeRefs(c.ageGroupIds, `Category "${c.name}"`);
 
-    const qIds = new Set(c.questions.map((q) => q.id));
+    const qById = new Map<number, ClusterQuestion>(
+      c.questions.map((q) => [q.id, q]),
+    );
+    const adjacency = new Map<number, number[]>();
+
     for (const q of c.questions) {
-      checkAgeRefs(q.ageGroupIds, `Tanong "${trunc(q.question)}"`);
+      checkAgeRefs(q.ageGroupIds, `Question "${trunc(q.question)}"`);
+      const neighbors: number[] = [];
 
       const branches: [string, ClusterQuestion["yesBranch"]][] = [
         ["Yes", q.yesBranch],
@@ -93,35 +127,80 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
       ];
       for (const [name, b] of branches) {
         if (b.target?.type === "question") {
-          if (!qIds.has(b.target.questionId)) {
+          const targetId = b.target.questionId;
+          if (!qById.has(targetId)) {
             issues.push({
-              level: "warning",
-              message: `Sa "${c.name}", ang ${name}-branch ng "${trunc(q.question)}" ay naka-link sa tanong na wala na.`,
+              level: "error",
+              message: `In "${c.name}", the ${name}-branch of "${trunc(q.question)}" points to a missing question target.`,
               step: 4,
             });
-          } else if (b.target.questionId === q.id) {
+          } else if (targetId === q.id) {
             issues.push({
-              level: "warning",
-              message: `Sa "${c.name}", ang ${name}-branch ng "${trunc(q.question)}" ay naka-link sa sarili nito (loop).`,
+              level: "error",
+              message: `In "${c.name}", the ${name}-branch of "${trunc(q.question)}" loops back to itself.`,
               step: 4,
             });
+          } else {
+            neighbors.push(targetId);
           }
         }
         for (const esc of b.ageEscalations ?? []) {
           if (esc.ageGroupIds.length === 0) {
             issues.push({
               level: "warning",
-              message: `Sa "${c.name}", may age escalation na walang piniling edad — walang epekto ito.`,
+              message: `In "${c.name}", an age escalation has no age groups selected (no effect).`,
               step: 4,
             });
           }
-          checkAgeRefs(esc.ageGroupIds, `Escalation sa "${c.name}"`);
+          checkAgeRefs(esc.ageGroupIds, `Escalation in "${c.name}"`);
         }
+      }
+
+      adjacency.set(q.id, neighbors);
+    }
+
+    // Detect multi-node cycles (e.g. A -> B -> A or A -> B -> C -> A) via 3-color DFS
+    const color = new Map<number, 0 | 1 | 2>(); // 0 = unvisited, 1 = visiting, 2 = done
+    const reportedCycles = new Set<string>();
+
+    const dfs = (nodeId: number, stack: number[]) => {
+      color.set(nodeId, 1);
+      stack.push(nodeId);
+
+      for (const nextId of adjacency.get(nodeId) ?? []) {
+        const nextColor = color.get(nextId) ?? 0;
+        if (nextColor === 1) {
+          const startIdx = stack.indexOf(nextId);
+          const cycleNodes = startIdx >= 0 ? stack.slice(startIdx) : [nodeId, nextId];
+          const canonicalKey = [...cycleNodes].sort((a, b) => a - b).join(",");
+          if (!reportedCycles.has(canonicalKey)) {
+            reportedCycles.add(canonicalKey);
+            const cycleLabels = [...cycleNodes, nextId]
+              .map((id) => `"${trunc(qById.get(id)?.question ?? `#${id}`, 24)}"`)
+              .join(" → ");
+            issues.push({
+              level: "error",
+              message: `In "${c.name}", a multi-question loop (cycle) was detected: ${cycleLabels}.`,
+              step: 4,
+            });
+          }
+        } else if (nextColor === 0) {
+          dfs(nextId, stack);
+        }
+      }
+
+      stack.pop();
+      color.set(nodeId, 2);
+    };
+
+    for (const q of c.questions) {
+      if ((color.get(q.id) ?? 0) === 0) {
+        dfs(q.id, []);
       }
     }
   }
 
-  // ── Age dead-end lint: bawat enabled age ay may kahit isang tanong ──
+  // ── Age dead-end lint: every enabled age group has at least one question ──
   if (data.symptomClusters.length > 0) {
     for (const ag of enabledAges) {
       const hasAny = data.symptomClusters.some(
@@ -132,14 +211,14 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
       if (!hasAny) {
         issues.push({
           level: "warning",
-          message: `Age group "${ag.label}" ay walang applicable na tanong — makikita ng residente ang "consult BHW" na fallback.`,
+          message: `Age group "${ag.label}" has no applicable questions and will see a consult fallback.`,
           step: 4,
         });
       }
     }
   }
 
-  // Dedup ng magkakaparehong mensahe para malinis ang panel.
+  // Deduplicate identical messages
   const seen = new Set<string>();
   return issues.filter((i) => {
     const key = `${i.level}|${i.message}`;

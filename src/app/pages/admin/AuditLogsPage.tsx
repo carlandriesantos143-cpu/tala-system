@@ -23,10 +23,18 @@ const TABLE_OPTIONS = [
 
 const ACTION_OPTIONS = ["All", "INSERT", "UPDATE", "DELETE"] as const;
 
-function formatTimestamp(iso: string): string {
+/**
+ * Formats an ISO timestamp using local timezone consistently for BOTH date and
+ * time (`YYYY-MM-DD HH:mm:ss`) so midnight rollovers in UTC+8 never split UTC
+ * date against local clock time.
+ */
+export function formatAuditTimestamp(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toISOString().slice(0, 10)} ${d.toTimeString().slice(0, 8)}`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const datePart = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const timePart = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return `${datePart} ${timePart}`;
 }
 
 function actionBadgeStyle(action: AuditLogRecord["action"]): string {
@@ -238,7 +246,7 @@ export function AuditLogsPage() {
                       className="hover:bg-[#F8FAFC] transition-colors align-top"
                     >
                       <td className="px-4 py-3.5 text-xs font-mono text-[#64748B] whitespace-nowrap">
-                        {formatTimestamp(entry.created_at)}
+                        {formatAuditTimestamp(entry.created_at)}
                       </td>
                       <td className="px-4 py-3.5 text-xs font-mono text-[#0F172A] whitespace-nowrap">
                         {entry.actor_email || "system"}

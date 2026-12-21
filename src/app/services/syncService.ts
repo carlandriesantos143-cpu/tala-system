@@ -8,10 +8,14 @@ import {
   FALLBACK_TRIAGE_CONFIG,
 } from "@/app/constants/fallbackSeed";
 import { db, type PendingTriageSession } from "./localDB";
+import {
+  SIMULATED_OFFLINE_KEY,
+  isSandboxUnlocked,
+} from "@/app/utils/sandboxGate";
 
 // localStorage / sessionStorage keys and custom window events.
 export const LAST_SYNC_KEY = "tala_last_sync";
-export const SIMULATED_OFFLINE_KEY = "tala_simulated_offline";
+export { SIMULATED_OFFLINE_KEY };
 export const SYNCED_EVENT = "tala:synced";
 export const CONNECTIVITY_EVENT = "tala:connectivity";
 export const SIMULATED_OFFLINE_EVENT = "tala:simulated-offline";
@@ -20,6 +24,7 @@ type QueryResult<T> = { data: T[] | null; error: { message: string } | null };
 
 export function isSimulatedOffline(): boolean {
   try {
+    if (!isSandboxUnlocked()) return false;
     return (
       typeof sessionStorage !== "undefined" &&
       sessionStorage.getItem(SIMULATED_OFFLINE_KEY) === "1"
@@ -32,6 +37,10 @@ export function isSimulatedOffline(): boolean {
 export async function setSimulatedOffline(
   enabled: boolean,
 ): Promise<{ online: boolean; flushedCount: number }> {
+  if (enabled && !isSandboxUnlocked()) {
+    const reachable = await checkRealConnectivity({ force: false });
+    return { online: reachable, flushedCount: 0 };
+  }
   try {
     if (typeof sessionStorage !== "undefined") {
       if (enabled) sessionStorage.setItem(SIMULATED_OFFLINE_KEY, "1");

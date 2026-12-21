@@ -25,9 +25,9 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: null,
       manifest: {
-        name: 'TALA: Offline-First Community Health PWA',
+        name: 'TALA: Offline Health Guide',
         short_name: 'TALA',
-        description: 'Offline-first community health guidance, symptom triage, and emergency hotlines (Demo Environment).',
+        description: 'Offline-first Philippine health guidance, symptom triage, and nationwide emergency hotlines.',
         theme_color: '#0F766E',
         background_color: '#ffffff',
         display: 'standalone',

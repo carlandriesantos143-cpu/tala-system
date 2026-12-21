@@ -1,4 +1,4 @@
-import { Plus, Edit2, Trash2, X, Users, Calendar } from "lucide-react";
+import { Plus, Edit2, Trash2, X, Users, Calendar, ArrowUp, ArrowDown } from "lucide-react";
 import type { AgeGroup, UserType } from "../types";
 import React, { useState } from "react";
 
@@ -48,6 +48,22 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
   const toggleAge = (id: number) => onChangeAgeGroups(ageGroups.map((g) => g.id === id ? { ...g, enabled: !g.enabled } : g));
   const toggleUser = (id: number) => onChangeUserTypes(userTypes.map((u) => u.id === id ? { ...u, enabled: !u.enabled } : u));
 
+  const moveAge = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= ageGroups.length) return;
+    const next = [...ageGroups];
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    onChangeAgeGroups(next);
+  };
+
+  const moveUser = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= userTypes.length) return;
+    const next = [...userTypes];
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    onChangeUserTypes(next);
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -69,31 +85,51 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
             <Plus className="w-3.5 h-3.5" /> Add Group
           </button>
         </div>
-        <div className="divide-y divide-gray-50">
-          {ageGroups.map((g) => (
-            <div key={g.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-gray-50/50 transition-colors">
+        <div className="divide-y divide-[#E2E8F0]">
+          {ageGroups.map((g, idx) => (
+            <div key={g.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-[#F8FAFC] transition-colors">
               <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => toggleAge(g.id)}
                 aria-label={g.enabled ? `Disable ${g.label}` : `Enable ${g.label}`}
                 title={g.enabled ? `Disable ${g.label}` : `Enable ${g.label}`}
-                className={`w-9 h-5 rounded-full transition-colors cursor-pointer relative ${g.enabled ? "bg-emerald-500" : "bg-gray-300"}`}
+                className={`w-9 h-5 rounded-full transition-colors cursor-pointer relative ${g.enabled ? "bg-[#0F766E]" : "bg-gray-300"}`}
               >
                 <div
-                  className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-all ${g.enabled ? "left-4.5" : "left-0.5"}`}
+                  className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all ${g.enabled ? "left-4.5" : "left-0.5"}`}
                 />
               </button>
                 <div>
-                  <span className={`block font-medium ${g.enabled ? "text-gray-800" : "text-gray-400"}`} style={{ fontSize: "0.85rem" }}>{g.label}</span>
-                  <span className="text-gray-400" style={{ fontSize: "0.75rem" }}>{g.rangeDesc}</span>
+                  <span className={`block font-medium ${g.enabled ? "text-[#0F172A]" : "text-[#64748B]"}`} style={{ fontSize: "0.85rem" }}>{g.label}</span>
+                  <span className="text-[#64748B]" style={{ fontSize: "0.75rem" }}>{g.rangeDesc}</span>
                 </div>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  disabled={idx === 0}
+                  onClick={() => moveAge(idx, -1)}
+                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  aria-label={`Move age group ${g.label} up`}
+                  title="Move up"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === ageGroups.length - 1}
+                  onClick={() => moveAge(idx, 1)}
+                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  aria-label={`Move age group ${g.label} down`}
+                  title="Move down"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEditAge(g)}
-                  className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
                   aria-label={`Edit age group ${g.label}`}
                   title={`Edit age group ${g.label}`}
                 >
@@ -134,29 +170,49 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
             <Plus className="w-3.5 h-3.5" /> Add Type
           </button>
         </div>
-        <div className="divide-y divide-gray-50">
-          {userTypes.map((u) => (
-            <div key={u.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-gray-50/50 transition-colors">
+        <div className="divide-y divide-[#E2E8F0]">
+          {userTypes.map((u, idx) => (
+            <div key={u.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-[#F8FAFC] transition-colors">
               <div className="flex items-center gap-3">
                 <button
                 type="button"
                 onClick={() => toggleUser(u.id)}
                 aria-label={u.enabled ? `Disable ${u.label}` : `Enable ${u.label}`}
                 title={u.enabled ? `Disable ${u.label}` : `Enable ${u.label}`}
-                className={`w-9 h-5 rounded-full transition-colors cursor-pointer relative ${u.enabled ? "bg-emerald-500" : "bg-gray-300"}`}
+                className={`w-9 h-5 rounded-full transition-colors cursor-pointer relative ${u.enabled ? "bg-[#0F766E]" : "bg-gray-300"}`}
               >
-                  <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-all ${u.enabled ? "left-4.5" : "left-0.5"}`} />
+                  <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all ${u.enabled ? "left-4.5" : "left-0.5"}`} />
                 </button>
                 <div>
-                  <span className={`block font-medium ${u.enabled ? "text-gray-800" : "text-gray-400"}`} style={{ fontSize: "0.85rem" }}>{u.label}</span>
-                  <span className="text-gray-400" style={{ fontSize: "0.75rem" }}>{u.description}</span>
+                  <span className={`block font-medium ${u.enabled ? "text-[#0F172A]" : "text-[#64748B]"}`} style={{ fontSize: "0.85rem" }}>{u.label}</span>
+                  <span className="text-[#64748B]" style={{ fontSize: "0.75rem" }}>{u.description}</span>
                 </div>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  disabled={idx === 0}
+                  onClick={() => moveUser(idx, -1)}
+                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  aria-label={`Move user type ${u.label} up`}
+                  title="Move up"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === userTypes.length - 1}
+                  onClick={() => moveUser(idx, 1)}
+                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  aria-label={`Move user type ${u.label} down`}
+                  title="Move down"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEditUser(u)}
-                  className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
                   aria-label={`Edit user type ${u.label}`}
                   title={`Edit user type ${u.label}`}
                 >

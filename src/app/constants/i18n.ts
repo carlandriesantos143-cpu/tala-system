@@ -2,8 +2,7 @@ export type Language = "en" | "fil";
 
 export interface ResidentTranslations {
   common: {
-    demoEnvironment: string;
-    communityDemoSub: string;
+    appSubtitle: string;
     online: string;
     offline: string;
     simOfflineShort: string;
@@ -45,7 +44,7 @@ export interface ResidentTranslations {
   disclaimer: {
     lead: string;
     body: string;
-    demoNote: string;
+    independenceNote: string;
   };
   landing: {
     title: string;
@@ -174,6 +173,28 @@ export interface ResidentTranslations {
     tryDifferentSearch: string;
     noContactsSynced: string;
     communityDirectory: string;
+    nationwideHeading: string;
+    localContacts: {
+      sectionTitle: string;
+      privacyNote: string;
+      addButton: string;
+      closeForm: string;
+      emptyState: string;
+      nameLabel: string;
+      namePlaceholder: string;
+      phoneLabel: string;
+      phonePlaceholder: string;
+      categoryLabel: string;
+      saveButton: string;
+      deleteAriaPrefix: string;
+      savedToast: string;
+      deletedToast: string;
+      labelNames: {
+        "Health Center": string;
+        Hospital: string;
+        "Family / ICE": string;
+      };
+    };
   };
   emergency: {
     title: string;
@@ -181,6 +202,9 @@ export interface ResidentTranslations {
     call911Title: string;
     nationalHotlineSub: string;
     nationalHotlinesHeading: string;
+    personalContactsHeading: string;
+    manageLocalContacts: string;
+    noPersonalContactsHint: string;
     localDirectoryHeading: string;
     viewAllContacts: string;
     whileWaitingHeading: string;
@@ -192,8 +216,7 @@ export interface ResidentTranslations {
 export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
   en: {
     common: {
-      demoEnvironment: "Demo Environment",
-      communityDemoSub: "Community Health Demo",
+      appSubtitle: "Offline Health Guide",
       online: "Online",
       offline: "Offline",
       simOfflineShort: "Sim Offline",
@@ -230,29 +253,30 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         "No internet connection. Saved guides, hotlines, and triage remain available.",
       simulatedTitle: "Simulated Offline · Serving from IndexedDB",
       simulatedBody:
-        "Demo offline mode is active. Completed triage logs queue locally until you reconnect.",
+        "Simulated offline mode is active. Completed triage logs queue locally until you reconnect.",
       queuedLabel: "queued for sync",
       dismiss: "Dismiss offline notice",
     },
     disclaimer: {
       lead: "Health guidance only:",
       body: "TALA is not a medical diagnosis or a substitute for professional medical care. For emergencies, call 911 or go to the nearest hospital immediately.",
-      demoNote:
-        "Demo environment template. Not an official LGU or government health portal. No personal resident data is collected.",
+      independenceNote:
+        "Independent public health guide · Not affiliated with DOH or any LGU.",
     },
     landing: {
-      title: "Offline-First Community Health PWA",
+      title: "Offline-First Philippine Health Guide",
       subtitle:
-        "Calm symptom triage, disaster health guides, and verified emergency hotlines designed to stay usable during power outages and weak signal.",
+        "Calm symptom triage, disaster health guides, and verified nationwide emergency hotlines built to stay usable during power outages and weak signal.",
       offlineFeatureTitle: "Works offline from first open:",
       offlineFeatureBody:
         "Core emergency numbers, triage steps, and first-aid guides are stored locally on your device.",
       privacyFeatureTitle: "No resident login or personal records:",
       privacyFeatureBody:
         "Access health guidance immediately without entering your name, address, or phone number.",
-      openGuideCta: "Open Community Health Guide",
-      staffPortalCta: "Health Staff Admin Sign In",
-      footerLine: "Community Health Station (Demo) · TALA v2 Reference PWA",
+      openGuideCta: "Open Offline Health Guide",
+      staffPortalCta: "Staff Portal",
+      footerLine:
+        "Independent public health guide · Not affiliated with DOH or any LGU.",
       simulateOfflineHint: "Test offline IndexedDB reads and outbox queueing",
     },
     nav: {
@@ -275,8 +299,8 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       startTriageSub: "Step-by-step symptom guidance in 2 minutes",
       guidesTitle: "Health Guides",
       guidesSub: "Offline first aid & flood tips",
-      contactsTitle: "Health Stations",
-      contactsSub: "Local clinic & hospital directory",
+      contactsTitle: "Hotlines & Contacts",
+      contactsSub: "Nationwide hotlines & your local contacts",
       emergencyTitle: "Emergency SOS",
       emergencySub: "Immediate 911 & Red Cross hotlines",
       dailyTipHeading: "Daily Health Tip",
@@ -388,21 +412,48 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       backToGuides: "Back to Guides",
     },
     contacts: {
-      headerTitle: "Health Stations & Hotlines",
-      searchPlaceholder: "Search clinic, hospital, hotline...",
+      headerTitle: "Hotlines & Contacts",
+      searchPlaceholder: "Search hotline, clinic, hospital...",
       noContactsTitle: "No contacts found",
       tryDifferentSearch: "Try another search keyword or category.",
       noContactsSynced: "No contacts saved yet.",
-      communityDirectory: "Community Directory",
+      communityDirectory: "Nationwide Directory",
+      nationwideHeading: "Nationwide Emergency & Health Hotlines",
+      localContacts: {
+        sectionTitle: "My Local Contacts",
+        privacyNote: "Saved only on this device · Never uploaded to any server.",
+        addButton: "Add Contact",
+        closeForm: "Cancel",
+        emptyState:
+          "Add your nearest barangay health center, hospital, or family emergency contact for 1-tap offline dialing.",
+        nameLabel: "Name or Facility",
+        namePlaceholder: "e.g. Nearest Health Center or Family ICE",
+        phoneLabel: "Phone Number",
+        phonePlaceholder: "e.g. 0917 123 4567 or (02) 8123-4567",
+        categoryLabel: "Category",
+        saveButton: "Save to This Device",
+        deleteAriaPrefix: "Delete",
+        savedToast: "Saved locally on this device.",
+        deletedToast: "Removed from local contacts.",
+        labelNames: {
+          "Health Center": "Health Center",
+          Hospital: "Hospital",
+          "Family / ICE": "Family / ICE",
+        },
+      },
     },
     emergency: {
       title: "EMERGENCY",
       subtitle: "Call for immediate help if life is in danger",
       call911Title: "Call 911 Now",
       nationalHotlineSub: "National Emergency Hotline (Police, Fire, Medical)",
-      nationalHotlinesHeading: "National 24/7 Hotlines",
-      localDirectoryHeading: "Saved Local Health Stations",
-      viewAllContacts: "View full contacts directory",
+      nationalHotlinesHeading: "Nationwide Emergency Hotlines",
+      personalContactsHeading: "My Local Contacts",
+      manageLocalContacts: "Add or manage",
+      noPersonalContactsHint:
+        "Save your nearest health center, hospital, or family ICE contact for 1-tap offline dialing.",
+      localDirectoryHeading: "Saved Health Facilities",
+      viewAllContacts: "Open full hotlines & local contacts",
       whileWaitingHeading: "While Waiting for Help",
       immediateSteps: [
         { step: "Stay calm", detail: "Take a slow breath so you can speak clearly to the dispatcher." },
@@ -417,8 +468,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
   },
   fil: {
     common: {
-      demoEnvironment: "Demo Environment",
-      communityDemoSub: "Gabay Pangkalusugan (Demo)",
+      appSubtitle: "Gabay sa Kalusugan",
       online: "Online",
       offline: "Offline",
       simOfflineShort: "Sim Offline",
@@ -455,29 +505,30 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         "Walang internet. Magagamit pa rin ang mga naka-save na gabay, hotline, at triage.",
       simulatedTitle: "Simulated Offline · Mula sa IndexedDB",
       simulatedBody:
-        "Aktibo ang demo offline mode. Nakapila nang lokal ang triage logs hanggang bumalik sa online.",
+        "Aktibo ang simulated offline mode. Nakapila nang lokal ang triage logs hanggang bumalik sa online.",
       queuedLabel: "nakapila para i-sync",
       dismiss: "Isara ang paalala",
     },
     disclaimer: {
       lead: "Gabay pangkalusugan lamang:",
       body: "Hindi ito medikal na diagnosis at hindi kapalit ng lisensyadong doktor o nurse. Para sa emerhensya, tumawag agad sa 911 o pumunta sa pinakamalapit na ospital.",
-      demoNote:
-        "Demo environment template lamang. Hindi opisyal na portal ng LGU o DOH. Walang personal na impormasyon ng residente ang kinokolekta.",
+      independenceNote:
+        "Malayang gabay pangkalusugan · Hindi konektado sa DOH o anumang LGU.",
     },
     landing: {
-      title: "Offline-First na Gabay Pangkalusugan",
+      title: "Offline-First na Gabay sa Kalusugan",
       subtitle:
-        "Malinaw na triage ng sintomas, gabay sa sakuna, at mga emergency hotline na gumagana kahit walang kuryente o mahina ang signal.",
+        "Malinaw na triage ng sintomas, gabay sa sakuna, at mga pambansang emergency hotline na gumagana kahit walang kuryente o mahina ang signal.",
       offlineFeatureTitle: "Gumagana offline mula unang bukas:",
       offlineFeatureBody:
         "Naka-save sa iyong telepono ang mga emergency hotline, hakbang sa triage, at gabay sa pangunang lunas.",
       privacyFeatureTitle: "Walang login o personal na rekord:",
       privacyFeatureBody:
         "Gamitin agad ang gabay nang hindi nagbibigay ng pangalan, tirahan, o numero ng telepono.",
-      openGuideCta: "Buksan ang Gabay Pangkalusugan",
-      staffPortalCta: "Sign In para sa Health Staff",
-      footerLine: "Community Health Station (Demo) · TALA v2 Reference PWA",
+      openGuideCta: "Buksan ang Gabay sa Kalusugan",
+      staffPortalCta: "Staff Portal",
+      footerLine:
+        "Malayang gabay pangkalusugan · Hindi konektado sa DOH o anumang LGU.",
       simulateOfflineHint: "Subukan ang offline IndexedDB at outbox queue",
     },
     nav: {
@@ -500,8 +551,8 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       startTriageSub: "Hakbang-hakbang na gabay sa sintomas sa loob ng 2 minuto",
       guidesTitle: "Mga Gabay",
       guidesSub: "Pangunang lunas at gabay sa baha",
-      contactsTitle: "Mga Health Station",
-      contactsSub: "Direktoryo ng klinika at ospital",
+      contactsTitle: "Mga Hotline at Kontak",
+      contactsSub: "Pambansang hotline at lokal na kontak",
       emergencyTitle: "Emergency SOS",
       emergencySub: "Mabilisang tawag sa 911 at Red Cross",
       dailyTipHeading: "Paalala Ngayong Araw",
@@ -613,21 +664,49 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       backToGuides: "Bumalik sa Mga Gabay",
     },
     contacts: {
-      headerTitle: "Mga Health Station at Hotline",
-      searchPlaceholder: "Maghanap ng klinika, ospital, o hotline...",
+      headerTitle: "Mga Hotline at Kontak",
+      searchPlaceholder: "Maghanap ng hotline, klinika, o ospital...",
       noContactsTitle: "Walang nahanap na kontak",
       tryDifferentSearch: "Subukan ang ibang salita o kategorya.",
       noContactsSynced: "Wala pang naka-save na kontak.",
-      communityDirectory: "Direktoryo ng Komunidad",
+      communityDirectory: "Pambansang Direktoryo",
+      nationwideHeading: "Mga Pambansang Emergency at Health Hotline",
+      localContacts: {
+        sectionTitle: "Aking Lokal na Kontak",
+        privacyNote:
+          "Naka-save lamang sa device na ito · Hindi ina-upload sa anumang server.",
+        addButton: "Magdagdag",
+        closeForm: "Kanselahin",
+        emptyState:
+          "I-save ang pinakamalapit na barangay health center, ospital, o pamilyang kontak para sa mabilisang tawag kahit offline.",
+        nameLabel: "Pangalan o Pasilidad",
+        namePlaceholder: "hal. Pinakamalapit na Health Center o Pamilya",
+        phoneLabel: "Numero ng Telepono",
+        phonePlaceholder: "hal. 0917 123 4567 o (02) 8123-4567",
+        categoryLabel: "Kategorya",
+        saveButton: "I-save sa Device na Ito",
+        deleteAriaPrefix: "Burahin",
+        savedToast: "Na-save lamang sa device na ito.",
+        deletedToast: "Tinanggal sa mga lokal na kontak.",
+        labelNames: {
+          "Health Center": "Health Center",
+          Hospital: "Ospital",
+          "Family / ICE": "Pamilya / ICE",
+        },
+      },
     },
     emergency: {
       title: "EMERHENSYA",
       subtitle: "Tumawag agad kung nasa panganib ang buhay",
       call911Title: "Tumawag sa 911 Ngayon",
       nationalHotlineSub: "Pambansang Emergency Hotline (Pulis, Bumbero, Medikal)",
-      nationalHotlinesHeading: "Mga Pambansang 24/7 Hotline",
-      localDirectoryHeading: "Mga Naka-save na Health Station",
-      viewAllContacts: "Tingnan ang buong direktoryo ng kontak",
+      nationalHotlinesHeading: "Mga Pambansang Emergency Hotline",
+      personalContactsHeading: "Aking Lokal na Kontak",
+      manageLocalContacts: "Magdagdag o pamahalaan",
+      noPersonalContactsHint:
+        "I-save ang pinakamalapit na health center, ospital, o pamilyang kontak para sa mabilisang tawag offline.",
+      localDirectoryHeading: "Mga Naka-save na Pasilidad",
+      viewAllContacts: "Buksan lahat ng hotline at lokal na kontak",
       whileWaitingHeading: "Habang Naghihintay ng Tulong",
       immediateSteps: [
         { step: "Manatiling kalmado", detail: "Huminga nang malalim upang malinaw na makapagbigay ng detalye." },

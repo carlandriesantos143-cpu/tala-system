@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Plus, Edit2, Trash2, X, AlertCircle, AlertTriangle, ShieldAlert } from "lucide-react";
+import { Plus, Edit2, Trash2, X, AlertCircle, AlertTriangle, ShieldAlert, ArrowUp, ArrowDown } from "lucide-react";
 import type { RedFlag } from "../types";
 
 interface Props {
@@ -34,6 +34,14 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
   };
 
   const handleDelete = (id: number) => { onChange(redFlags.filter((f) => f.id !== id)); setDeleteConfirm(null); };
+
+  const moveRedFlag = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= redFlags.length) return;
+    const next = [...redFlags];
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    onChange(next);
+  };
 
   const criticalCount = redFlags.filter((f) => f.severity === "Critical").length;
   const highCount = redFlags.filter((f) => f.severity === "High").length;
@@ -97,8 +105,28 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveRedFlag(idx, -1)}
+                        className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        aria-label={`Move red flag ${flag.symptom} up`}
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === redFlags.length - 1}
+                        onClick={() => moveRedFlag(idx, 1)}
+                        className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        aria-label={`Move red flag ${flag.symptom} down`}
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openEdit(flag)}
-                        className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                        className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
                         aria-label={`Edit red flag ${flag.symptom}`}
                         title={`Edit red flag ${flag.symptom}`}
                       >

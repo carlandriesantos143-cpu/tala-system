@@ -3,7 +3,7 @@ import { useLanguage } from "../../context/LanguageContext";
 
 interface MedicalDisclaimerProps {
   compact?: boolean;
-  showDemoNote?: boolean;
+  showIndependenceNote?: boolean;
   className?: string;
 }
 
@@ -13,7 +13,7 @@ interface MedicalDisclaimerProps {
  */
 export function MedicalDisclaimer({
   compact = false,
-  showDemoNote = false,
+  showIndependenceNote = false,
   className = "",
 }: MedicalDisclaimerProps) {
   const { t } = useLanguage();
@@ -37,9 +37,9 @@ export function MedicalDisclaimer({
             </strong>{" "}
             {t.disclaimer.body}
           </p>
-          {showDemoNote && (
+          {showIndependenceNote && (
             <p className="text-[11px] leading-snug text-[#64748B]">
-              {t.disclaimer.demoNote}
+              {t.disclaimer.independenceNote}
             </p>
           )}
         </div>

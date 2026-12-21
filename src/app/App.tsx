@@ -3,7 +3,6 @@ import { router } from "./routes";
 import { AuthProvider } from "./context/AuthContext";
 import { LanguageProvider } from "./context/LanguageContext";
 import { OfflineBadge } from "./components/shared/OfflineBadge";
-import { InstallPrompt } from "./components/shared/InstallPrompt";
 import { SwUpdateToast } from "./components/shared/SwUpdateToast";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { Toaster } from "./components/ui/sonner";
@@ -20,7 +19,6 @@ export default function App() {
             </div>
           </div>
           <SwUpdateToast />
-          <InstallPrompt />
           <Toaster richColors position="top-right" />
         </AuthProvider>
       </LanguageProvider>

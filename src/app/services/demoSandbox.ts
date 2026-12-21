@@ -326,8 +326,61 @@ export function recordDemoAudit(entry: {
   return record;
 }
 
+export function addDemoStaff(
+  input: { full_name: string; email: string; role: UserRole },
+  actor: { id: string; email: string; role: UserRole },
+): DemoStaffRecord {
+  const fullName = input.full_name.trim();
+  const normalizedEmail = input.email.trim().toLowerCase();
+
+  if (!fullName) {
+    throw new Error("Full name is required.");
+  }
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error("A valid email address is required.");
+  }
+  if (state.staff.some((s) => s.email.toLowerCase() === normalizedEmail)) {
+    throw new Error("A staff account with this email already exists.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const created: DemoStaffRecord = {
+    id: `demo-user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    full_name: fullName,
+    email: normalizedEmail,
+    barangay: "Demo Community",
+    city: "Sample Municipality",
+    province: "Demo Province",
+    health_center: "Community Health Station (Demo)",
+    region: "Demo Environment",
+    role: input.role,
+    is_active: true,
+    updated_at: nowIso,
+  };
+
+  state.staff = [...state.staff, created];
+  recordDemoAudit({
+    actor_id: actor.id,
+    actor_email: actor.email,
+    actor_role: actor.role,
+    action: "INSERT",
+    target_table: "bhw_users",
+    target_id: created.id,
+    summary: `INSERT staff profile ${created.email}`,
+    metadata: {
+      email: created.email,
+      old_role: null,
+      new_role: created.role,
+      old_is_active: null,
+      new_is_active: true,
+    },
+  });
+  return created;
+}
+
 export const demoSandbox = {
   getStaff: (): DemoStaffRecord[] => [...state.staff],
+  addStaff: addDemoStaff,
   updateStaff: (
     id: string,
     patch: Partial<DemoStaffRecord>,
@@ -352,6 +405,29 @@ export const demoSandbox = {
       target_id: id,
       summary,
       metadata,
+    });
+    return updated;
+  },
+  resetStaffPassword: (
+    id: string,
+    actor: { id: string; email: string; role: UserRole },
+  ): DemoStaffRecord | null => {
+    const target = state.staff.find((s) => s.id === id);
+    if (!target) return null;
+    const updated: DemoStaffRecord = {
+      ...target,
+      updated_at: new Date().toISOString(),
+    };
+    state.staff = state.staff.map((s) => (s.id === id ? updated : s));
+    recordDemoAudit({
+      actor_id: actor.id,
+      actor_email: actor.email,
+      actor_role: actor.role,
+      action: "UPDATE",
+      target_table: "bhw_users",
+      target_id: id,
+      summary: `Reset password for staff account ${target.email} (Sandbox)`,
+      metadata: { email: target.email, password_reset: true },
     });
     return updated;
   },
