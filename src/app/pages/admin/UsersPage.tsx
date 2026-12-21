@@ -94,6 +94,121 @@ function generateTempPassword(length = 14): string {
   return chars.join("");
 }
 
+const DEFAULT_STAFF_ERROR =
+  "Unable to save changes right now. Please try again.";
+
+/**
+ * Normalizes Edge Function JSON errors, Supabase PostgREST errors, and raw
+ * PostgreSQL constraint strings into calm, plain-language clinical messages.
+ * Never surfaces raw table names, constraint IDs, or SQLSTATE details to staff.
+ */
+export function toFriendlyStaffError(
+  err: unknown,
+  fallback = DEFAULT_STAFF_ERROR,
+): string {
+  let raw = "";
+  let code = "";
+
+  if (typeof err === "string") {
+    raw = err.trim();
+  } else if (err instanceof Error) {
+    raw = err.message.trim();
+  } else if (err && typeof err === "object") {
+    const record = err as Record<string, unknown>;
+    if (typeof record.code === "string") code = record.code.trim();
+    if (typeof record.error === "string") raw = record.error.trim();
+    else if (typeof record.message === "string") raw = record.message.trim();
+  }
+
+  // Unwrap JSON-encoded `{ "error": "..." }` strings if returned directly
+  if (raw.startsWith("{") && raw.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
+      if (typeof parsed.error === "string" && parsed.error.trim()) {
+        raw = parsed.error.trim();
+      } else if (typeof parsed.message === "string" && parsed.message.trim()) {
+        raw = parsed.message.trim();
+      }
+    } catch {
+      // Keep original string for pattern checks below
+    }
+  }
+
+  if (!raw && !code) return fallback;
+
+  const lower = raw.toLowerCase();
+
+  // Duplicate / unique constraint errors (Postgres 23505 or Auth duplicate email)
+  if (
+    code === "23505" ||
+    lower.includes("23505") ||
+    lower.includes("duplicate key") ||
+    lower.includes("unique constraint") ||
+    lower.includes("already been registered") ||
+    lower.includes("email_exists") ||
+    lower.includes("user_already_exists")
+  ) {
+    return "A staff account with this email already exists.";
+  }
+
+  // Edge Function / network transport failures
+  if (
+    lower.includes("failed to send a request to the edge function") ||
+    lower.includes("functionsfetcherror") ||
+    lower.includes("functionsrelayerror") ||
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("load failed")
+  ) {
+    return "Staff management service is currently unavailable. Please check your connection or verify the Edge Function is deployed.";
+  }
+
+  // Generic non-2xx Edge Function wrapper without parsed JSON detail
+  if (lower.includes("edge function returned a non-2xx")) {
+    return fallback;
+  }
+
+  // Preserve clear domain guard messages from Postgres triggers / Edge Function
+  if (
+    lower.includes("last active super admin") ||
+    lower.includes("cannot demote or deactivate their own") ||
+    lower.includes("cannot demote or deactivate your own") ||
+    lower.includes("cannot deactivate or modify their own") ||
+    lower.includes("staff email addresses cannot be modified")
+  ) {
+    return raw;
+  }
+
+  // Permission / RLS rejections
+  if (
+    code === "42501" ||
+    lower.includes("row-level security") ||
+    lower.includes("permission denied")
+  ) {
+    return "You do not have permission to perform this action.";
+  }
+
+  // Catch any other leaked SQL / constraint / internal database identifiers
+  if (
+    lower.includes("violates") ||
+    lower.includes("constraint") ||
+    lower.includes("pkey") ||
+    lower.includes("fkey") ||
+    lower.includes("bhw_users") ||
+    lower.includes("auth.users") ||
+    lower.includes("sqlstate") ||
+    lower.includes("pgrst") ||
+    lower.includes("relation \"") ||
+    lower.includes("column \"") ||
+    lower.includes("null value in column") ||
+    lower.includes("syntax error")
+  ) {
+    return fallback;
+  }
+
+  return raw || fallback;
+}
+
 async function invokeStaffEdgeFunction(
   body: Record<string, unknown>,
 ): Promise<EdgeInvokeResult> {
@@ -107,7 +222,7 @@ async function invokeStaffEdgeFunction(
       if (data && typeof data === "object" && "error" in data && data.error) {
         return {
           ok: false,
-          errorMessage: String(data.error),
+          errorMessage: toFriendlyStaffError(data),
           isUnavailable: false,
         };
       }
@@ -123,8 +238,7 @@ async function invokeStaffEdgeFunction(
     if (errName === "FunctionsFetchError" || errName === "FunctionsRelayError") {
       return {
         ok: false,
-        errorMessage:
-          "Staff management Edge Function ('admin-staff-manage') is not deployed or unreachable.",
+        errorMessage: toFriendlyStaffError(error),
         isUnavailable: true,
       };
     }
@@ -134,7 +248,7 @@ async function invokeStaffEdgeFunction(
         return {
           ok: false,
           errorMessage:
-            "Staff management Edge Function ('admin-staff-manage') is not deployed yet.",
+            "Staff management service is not deployed yet. Please deploy the staff management Edge Function.",
           isUnavailable: true,
         };
       }
@@ -143,7 +257,7 @@ async function invokeStaffEdgeFunction(
         if (parsed?.error) {
           return {
             ok: false,
-            errorMessage: parsed.error,
+            errorMessage: toFriendlyStaffError(parsed),
             isUnavailable: false,
           };
         }
@@ -154,16 +268,16 @@ async function invokeStaffEdgeFunction(
 
     return {
       ok: false,
-      errorMessage: error.message || "Edge Function request failed.",
+      errorMessage: toFriendlyStaffError(error),
       isUnavailable: false,
     };
   } catch (err: unknown) {
     return {
       ok: false,
-      errorMessage:
-        err instanceof Error
-          ? err.message
-          : "Unable to reach staff management service.",
+      errorMessage: toFriendlyStaffError(
+        err,
+        "Unable to reach staff management service. Please try again.",
+      ),
       isUnavailable: true,
     };
   }
@@ -236,9 +350,12 @@ export function UsersPage() {
       }));
       setStaff(mapped);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Unknown error";
+      const msg = toFriendlyStaffError(
+        err,
+        "Unable to load the staff directory right now. Please try again.",
+      );
       console.error("[TALA Users] Load failed:", err);
-      toast.error(`Failed to load staff directory: ${msg}`);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -314,8 +431,10 @@ export function UsersPage() {
       });
 
       if (!result.ok) {
-        const message =
-          result.errorMessage || "Failed to create staff account.";
+        const message = toFriendlyStaffError(
+          result.errorMessage,
+          "Unable to create staff account right now. Please try again.",
+        );
         setAddError(message);
         toast.error(message);
         return;
@@ -325,8 +444,10 @@ export function UsersPage() {
       setShowAddModal(false);
       toast.success(`Staff account created for ${fullName}.`);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to create staff account.";
+      const msg = toFriendlyStaffError(
+        err,
+        "Unable to create staff account right now. Please try again.",
+      );
       setAddError(msg);
       toast.error(msg);
     } finally {
@@ -393,8 +514,10 @@ export function UsersPage() {
       setEditingMember(null);
       toast.success("Staff display name updated.");
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to update display name.";
+      const msg = toFriendlyStaffError(
+        err,
+        "Unable to update display name right now. Please try again.",
+      );
       setEditNameError(msg);
       toast.error(msg);
     } finally {
@@ -441,8 +564,10 @@ export function UsersPage() {
       });
 
       if (!result.ok) {
-        const message =
-          result.errorMessage || "Failed to reset staff password.";
+        const message = toFriendlyStaffError(
+          result.errorMessage,
+          "Unable to reset staff password right now. Please try again.",
+        );
         setResetError(message);
         toast.error(message);
         return;
@@ -451,8 +576,10 @@ export function UsersPage() {
       setResetTarget(null);
       toast.success(`Temporary password updated for ${resetTarget.full_name}.`);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to reset staff password.";
+      const msg = toFriendlyStaffError(
+        err,
+        "Unable to reset staff password right now. Please try again.",
+      );
       setResetError(msg);
       toast.error(msg);
     } finally {
@@ -598,12 +725,12 @@ export function UsersPage() {
       toast.success("Staff permissions updated.");
       setPendingAction(null);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Database policy rejected this update.";
+      const msg = toFriendlyStaffError(
+        err,
+        "Unable to update staff account right now. Please try again.",
+      );
       console.error("[TALA Users] Update failed:", err);
-      toast.error(`Failed to update staff account: ${msg}`);
+      toast.error(msg);
     } finally {
       setSavingId(null);
     }

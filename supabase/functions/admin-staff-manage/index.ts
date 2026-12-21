@@ -49,6 +49,24 @@ function isValidRole(role: unknown): role is StaffRole {
   return role === "super_admin" || role === "health_staff";
 }
 
+function isDuplicateEmailAuthError(error: {
+  message?: string;
+  code?: string;
+  status?: number;
+} | null): boolean {
+  if (!error) return false;
+  const code = (error.code ?? "").toLowerCase();
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    code === "email_exists" ||
+    code === "user_already_exists" ||
+    msg.includes("already been registered") ||
+    msg.includes("already registered") ||
+    msg.includes("already exists") ||
+    msg.includes("duplicate")
+  );
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -65,7 +83,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
     console.error("[admin-staff-manage] Missing Supabase environment variables.");
     return jsonResponse(
-      { error: "Server configuration error: missing Supabase credentials." },
+      { error: "Server configuration error. Please contact an administrator." },
       500,
     );
   }
@@ -126,6 +144,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     callerProfile.role !== "super_admin" ||
     callerProfile.is_active !== true
   ) {
+    if (callerProfileError) {
+      console.error(
+        "[admin-staff-manage] Caller role verification failed:",
+        callerProfileError.message,
+      );
+    }
     return jsonResponse(
       { error: "Forbidden: Active Super Admin privileges are required." },
       403,
@@ -172,6 +196,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
+    // Pre-check if email already exists in public.bhw_users
+    const { data: existingEmailRow, error: existingEmailError } =
+      await adminClient
+        .from("bhw_users")
+        .select("id")
+        .eq("email", email)
+        .limit(1)
+        .maybeSingle();
+
+    if (existingEmailError) {
+      console.error(
+        "[admin-staff-manage] Existing email pre-check failed:",
+        existingEmailError.message,
+      );
+      return jsonResponse(
+        { error: "Unable to verify email availability. Please try again." },
+        500,
+      );
+    }
+
+    if (existingEmailRow) {
+      return jsonResponse(
+        { error: "A staff account with this email address already exists." },
+        409,
+      );
+    }
+
     const { data: createdAuth, error: createAuthError } =
       await adminClient.auth.admin.createUser({
         email,
@@ -181,54 +232,124 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
 
     if (createAuthError || !createdAuth.user) {
+      console.error(
+        "[admin-staff-manage] Auth createUser failed:",
+        createAuthError?.message ?? "No user returned",
+      );
+      if (isDuplicateEmailAuthError(createAuthError)) {
+        return jsonResponse(
+          { error: "An account with this email address is already registered." },
+          409,
+        );
+      }
+      if ((createAuthError?.message ?? "").toLowerCase().includes("password")) {
+        return jsonResponse(
+          {
+            error:
+              "Password does not meet security requirements. Use at least 8 characters.",
+          },
+          400,
+        );
+      }
       return jsonResponse(
-        {
-          error:
-            createAuthError?.message || "Failed to create authentication user.",
-        },
+        { error: "Unable to create staff account. Please try again." },
         400,
       );
     }
 
     const newUserId = createdAuth.user.id;
 
-    // Insert into public.bhw_users via the CALLER's authenticated client so
-    // `trg_audit_bhw_users` attributes the INSERT to the acting Super Admin.
-    const { data: insertedStaff, error: insertProfileError } = await callerClient
-      .from("bhw_users")
-      .insert([
-        {
-          id: newUserId,
-          full_name: fullName,
-          email,
-          role,
-          is_active: true,
-        },
-      ])
-      .select("id, full_name, email, role, is_active, updated_at")
-      .single();
-
-    if (insertProfileError || !insertedStaff) {
-      // Roll back the auth.users record so no orphaned auth identity remains.
-      const { error: rollbackError } =
-        await adminClient.auth.admin.deleteUser(newUserId);
-      if (rollbackError) {
+    const rollbackCreatedUser = async () => {
+      const { error: deleteProfileErr } = await adminClient
+        .from("bhw_users")
+        .delete()
+        .eq("id", newUserId);
+      if (deleteProfileErr) {
         console.error(
-          "[admin-staff-manage] Rollback deleteUser failed:",
-          rollbackError.message,
+          "[admin-staff-manage] Rollback profile delete failed:",
+          deleteProfileErr.message,
         );
       }
+      const { error: rollbackAuthErr } =
+        await adminClient.auth.admin.deleteUser(newUserId);
+      if (rollbackAuthErr) {
+        console.error(
+          "[admin-staff-manage] Rollback deleteUser failed:",
+          rollbackAuthErr.message,
+        );
+      }
+    };
+
+    // Check whether an auth.users trigger already auto-inserted a bhw_users row.
+    const { data: existingProfile, error: profileLookupError } =
+      await adminClient
+        .from("bhw_users")
+        .select("id")
+        .eq("id", newUserId)
+        .maybeSingle();
+
+    if (profileLookupError) {
+      console.error(
+        "[admin-staff-manage] Profile auto-trigger check failed:",
+        profileLookupError.message,
+      );
+      await rollbackCreatedUser();
       return jsonResponse(
         {
           error:
-            insertProfileError?.message ||
-            "Failed to create staff directory profile. Auth creation rolled back.",
+            "Unable to finish setting up the staff profile. Please try again.",
+        },
+        500,
+      );
+    }
+
+    // Use the CALLER's authenticated client so `trg_audit_bhw_users` attributes
+    // the profile write to the acting Super Admin.
+    // Note: when updating an auto-created row, omit `email` so we never trip
+    // the `bhw_users.email` immutability guard in `prevent_privilege_escalation`.
+    const profileQuery = existingProfile
+      ? callerClient
+          .from("bhw_users")
+          .update({
+            full_name: fullName,
+            role,
+            is_active: true,
+          })
+          .eq("id", newUserId)
+          .select("id, full_name, email, role, is_active, updated_at")
+          .single()
+      : callerClient
+          .from("bhw_users")
+          .insert([
+            {
+              id: newUserId,
+              full_name: fullName,
+              email,
+              role,
+              is_active: true,
+            },
+          ])
+          .select("id, full_name, email, role, is_active, updated_at")
+          .single();
+
+    const { data: savedStaff, error: saveProfileError } = await profileQuery;
+
+    if (saveProfileError || !savedStaff) {
+      console.error(
+        "[admin-staff-manage] Profile write failed:",
+        saveProfileError?.message ?? "No profile row returned",
+      );
+      await rollbackCreatedUser();
+      return jsonResponse(
+        {
+          error:
+            "Unable to finish setting up the staff profile. Please try again.",
         },
         400,
       );
     }
 
-    return jsonResponse({ staff: insertedStaff }, 201);
+    return jsonResponse({ staff: savedStaff }, 201);
   }
 
   // ── ACTION: set_active ────────────────────────────────────────────────────
@@ -238,14 +359,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (!userId || typeof isActive !== "boolean") {
       return jsonResponse(
-        { error: "Fields 'userId' (string) and 'isActive' (boolean) are required." },
+        {
+          error:
+            "Fields 'userId' (string) and 'isActive' (boolean) are required.",
+        },
         400,
       );
     }
 
     if (userId === callerUser.id) {
       return jsonResponse(
-        { error: "Super Admins cannot deactivate or modify their own active status." },
+        {
+          error:
+            "Super Admins cannot deactivate or modify their own active status.",
+        },
         400,
       );
     }
@@ -256,7 +383,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq("id", userId)
       .maybeSingle();
 
-    if (targetError || !targetStaff) {
+    if (targetError) {
+      console.error(
+        "[admin-staff-manage] Target lookup failed:",
+        targetError.message,
+      );
+      return jsonResponse(
+        { error: "Unable to verify target staff account. Please try again." },
+        500,
+      );
+    }
+
+    if (!targetStaff) {
       return jsonResponse({ error: "Target staff account not found." }, 404);
     }
 
@@ -273,6 +411,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .neq("id", userId);
 
       if (countError) {
+        console.error(
+          "[admin-staff-manage] Active Super Admin count failed:",
+          countError.message,
+        );
         return jsonResponse(
           { error: "Unable to verify remaining Super Admin count." },
           500,
@@ -296,11 +438,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .single();
 
     if (updateProfileError || !updatedStaff) {
+      console.error(
+        "[admin-staff-manage] Status update failed:",
+        updateProfileError?.message ?? "No updated row returned",
+      );
       return jsonResponse(
         {
-          error:
-            updateProfileError?.message ||
-            "Failed to update staff active status.",
+          error: "Unable to update staff account status. Please try again.",
         },
         400,
       );
@@ -313,6 +457,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
 
     if (authBanError) {
+      console.error(
+        "[admin-staff-manage] Auth ban update failed:",
+        authBanError.message,
+      );
       // Revert bhw_users.is_active so DB and Auth do not drift apart.
       await callerClient
         .from("bhw_users")
@@ -320,7 +468,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .eq("id", userId);
       return jsonResponse(
         {
-          error: `Failed to update Auth status: ${authBanError.message}`,
+          error:
+            "Unable to synchronize sign-in status. Changes were rolled back.",
         },
         500,
       );
@@ -371,7 +520,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq("id", userId)
       .maybeSingle();
 
-    if (targetError || !targetStaff) {
+    if (targetError) {
+      console.error(
+        "[admin-staff-manage] Target lookup for password reset failed:",
+        targetError.message,
+      );
+      return jsonResponse(
+        { error: "Unable to verify target staff account. Please try again." },
+        500,
+      );
+    }
+
+    if (!targetStaff) {
       return jsonResponse({ error: "Target staff account not found." }, 404);
     }
 
@@ -381,8 +541,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
 
     if (pwError) {
+      console.error(
+        "[admin-staff-manage] Password reset failed:",
+        pwError.message,
+      );
+      if ((pwError.message ?? "").toLowerCase().includes("password")) {
+        return jsonResponse(
+          {
+            error:
+              "Password does not meet security requirements. Use at least 8 characters.",
+          },
+          400,
+        );
+      }
       return jsonResponse(
-        { error: pwError.message || "Failed to reset staff password." },
+        { error: "Unable to update staff password. Please try again." },
         400,
       );
     }
