@@ -37,8 +37,24 @@ import { useConnectivity } from "../../hooks/useConnectivity";
 import { useAuth } from "../../context/AuthContext";
 import { demoSandbox } from "../../services/demoSandbox";
 import { getRoleLabel } from "../../utils/permissions";
+import {
+  FIELD_LIMITS,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  focusFirstInvalidField,
+  validateChangePasswordForm,
+  validateProfileNameForm,
+  type ChangePasswordField,
+  type FieldErrors,
+} from "../../utils/adminValidation";
 import { TalaLogo } from "../../components/TalaLogo";
 import { AccessibleModal } from "../../components/ui/AccessibleModal";
+
+const PW_FIELD_IDS: Record<ChangePasswordField, string> = {
+  current: "settings-pw-current",
+  newPw: "settings-pw-newPw",
+  confirm: "settings-pw-confirm",
+};
 
 interface AccountData {
   name: string;
@@ -122,6 +138,9 @@ export function SettingsPage() {
   const [pwSaved, setPwSaved] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
+  const [pwFieldErrors, setPwFieldErrors] = useState<
+    FieldErrors<ChangePasswordField>
+  >({});
 
   // Loading state
   const [isLoading, setIsLoading] = useState(true);
@@ -344,15 +363,17 @@ export function SettingsPage() {
     }
   };
 
-  // Save Account Display Name (validated non-empty + 0-row RLS check)
+  // Save Account Display Name (validated + 0-row RLS check)
   const saveAccount = async () => {
     if (!userId) return;
-    const trimmedName = accountDraft.name.trim();
-    if (!trimmedName) {
-      setAccountError("Display name cannot be empty.");
-      toast.error("Display name cannot be empty.");
+    const validation = validateProfileNameForm({ full_name: accountDraft.name });
+    if (!validation.ok) {
+      const msg = validation.errors.full_name ?? "Invalid display name.";
+      setAccountError(msg);
+      focusFirstInvalidField({ full_name: "settings-display-name" }, "full_name");
       return;
     }
+    const trimmedName = validation.value.full_name;
 
     setAccountError(null);
     setIsSavingAccount(true);
@@ -404,13 +425,16 @@ export function SettingsPage() {
 
   // Change Own Password (live Supabase Auth or simulated in Demo Mode)
   const savePassword = async () => {
-    if (!pwForm.current || !pwForm.newPw || pwForm.newPw !== pwForm.confirm) {
+    const validation = validateChangePasswordForm(pwForm);
+    if (!validation.ok) {
+      setPwFieldErrors(validation.errors);
+      setPwError(null);
+      focusFirstInvalidField(PW_FIELD_IDS, validation.firstErrorField);
       return;
     }
-    if (pwForm.newPw.length < 8) {
-      setPwError("New password must be at least 8 characters.");
-      return;
-    }
+    if (isSavingPassword) return;
+
+    setPwFieldErrors({});
     setPwError(null);
     setIsSavingPassword(true);
 
@@ -426,6 +450,7 @@ export function SettingsPage() {
         setTimeout(() => {
           setShowPasswordForm(false);
           setPwForm({ current: "", newPw: "", confirm: "" });
+          setPwFieldErrors({});
           setPwSaved(false);
           toast.success(
             "Password change simulated in Demo Sandbox (no live credentials modified).",
@@ -441,15 +466,16 @@ export function SettingsPage() {
 
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email: session.user.email,
-        password: pwForm.current,
+        password: validation.value.current,
       });
       if (signInError) {
-        setPwError("Current password is incorrect.");
+        setPwFieldErrors({ current: "Current password is incorrect." });
+        focusFirstInvalidField(PW_FIELD_IDS, "current");
         return;
       }
 
       const { error: updateError } = await supabase.auth.updateUser({
-        password: pwForm.newPw,
+        password: validation.value.newPw,
       });
       if (updateError) throw updateError;
 
@@ -457,6 +483,7 @@ export function SettingsPage() {
       setTimeout(() => {
         setShowPasswordForm(false);
         setPwForm({ current: "", newPw: "", confirm: "" });
+        setPwFieldErrors({});
         setPwSaved(false);
         toast.success("Password updated successfully.");
       }, 800);
@@ -604,18 +631,28 @@ export function SettingsPage() {
               />
               <div className="p-6">
                 {editingAccount ? (
-                  <div className="space-y-4">
+                  <form
+                    noValidate
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveAccount();
+                    }}
+                    className="space-y-4"
+                  >
                     <div>
                       <label
                         htmlFor="settings-display-name"
                         className="block text-[#475569] mb-1.5 text-xs font-medium"
                       >
-                        Display Name
+                        Display Name{" "}
+                        <span className="text-[#DC2626]" aria-hidden="true">*</span>
                       </label>
                       <input
                         id="settings-display-name"
                         name="full_name"
                         type="text"
+                        required
+                        maxLength={FIELD_LIMITS.personName.max}
                         autoComplete="name"
                         value={accountDraft.name}
                         onChange={(e) => {
@@ -626,10 +663,22 @@ export function SettingsPage() {
                           if (accountError) setAccountError(null);
                         }}
                         placeholder="Enter your full name"
-                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E]"
+                        aria-invalid={Boolean(accountError)}
+                        aria-describedby={
+                          accountError ? "settings-display-name-error" : undefined
+                        }
+                        className={`w-full min-h-[44px] px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] transition-colors ${
+                          accountError
+                            ? "border-[#DC2626] focus:border-[#DC2626]"
+                            : "border-[#CBD5E1] focus:border-[#0F766E]"
+                        }`}
                       />
                       {accountError && (
-                        <p role="alert" className="text-xs text-[#B91C1C] mt-1.5">
+                        <p
+                          id="settings-display-name-error"
+                          role="alert"
+                          className="text-xs text-[#B91C1C] mt-1.5"
+                        >
                           {accountError}
                         </p>
                       )}
@@ -668,24 +717,23 @@ export function SettingsPage() {
                         <X className="w-3.5 h-3.5" aria-hidden="true" /> Cancel
                       </button>
                       <button
-                        type="button"
-                        onClick={() => void saveAccount()}
+                        type="submit"
                         disabled={isSavingAccount}
                         className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold"
                       >
                         {isSavingAccount ? (
                           <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />{" "}
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />{" "}
                             Saving...
                           </>
                         ) : (
                           <>
-                            <Save className="w-3.5 h-3.5" /> Save Name
+                            <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save Name
                           </>
                         )}
                       </button>
                     </div>
-                  </div>
+                  </form>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
                     <Field
@@ -731,6 +779,7 @@ export function SettingsPage() {
                       onClick={() => {
                         setShowPasswordForm(true);
                         setPwError(null);
+                        setPwFieldErrors({});
                       }}
                       className="min-h-[44px] px-3.5 py-2 text-[#0F172A] bg-white border border-[#E2E8F0] hover:border-[#0F766E] rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium shrink-0"
                     >
@@ -739,75 +788,109 @@ export function SettingsPage() {
                   )}
                 </div>
                 {showPasswordForm && (
-                  <div className="px-6 pb-6 space-y-4">
+                  <form
+                    noValidate
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void savePassword();
+                    }}
+                    className="px-6 pb-6 space-y-4"
+                  >
                     {(
                       [
                         {
                           key: "current" as const,
                           label: "Current Password",
                           autoComplete: "current-password",
+                          minLength: undefined,
                         },
                         {
                           key: "newPw" as const,
-                          label: "New Password (min. 8 characters)",
+                          label: "New Password (8–128 characters)",
                           autoComplete: "new-password",
+                          minLength: PASSWORD_MIN_LENGTH,
                         },
                         {
                           key: "confirm" as const,
                           label: "Confirm New Password",
                           autoComplete: "new-password",
+                          minLength: PASSWORD_MIN_LENGTH,
                         },
                       ] as const
-                    ).map((f) => (
-                      <div key={f.key}>
-                        <label
-                          htmlFor={`settings-pw-${f.key}`}
-                          className="block text-[#475569] mb-1.5 text-xs font-medium"
-                        >
-                          {f.label}
-                        </label>
-                        <div className="relative">
-                          <input
-                            id={`settings-pw-${f.key}`}
-                            name={f.key}
-                            autoComplete={f.autoComplete}
-                            placeholder={f.label}
-                            type={showPw[f.key] ? "text" : "password"}
-                            value={pwForm[f.key]}
-                            onChange={(e) =>
-                              setPwForm({ ...pwForm, [f.key]: e.target.value })
-                            }
-                            className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] pr-12"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setShowPw({ ...showPw, [f.key]: !showPw[f.key] })
-                            }
-                            aria-label={
-                              showPw[f.key]
-                                ? `Hide ${f.label}`
-                                : `Show ${f.label}`
-                            }
-                            aria-pressed={showPw[f.key]}
-                            className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] rounded-lg cursor-pointer"
+                    ).map((f) => {
+                      const fieldErr = pwFieldErrors[f.key];
+                      const errorId = `settings-pw-${f.key}-error`;
+                      return (
+                        <div key={f.key}>
+                          <label
+                            htmlFor={`settings-pw-${f.key}`}
+                            className="block text-[#475569] mb-1.5 text-xs font-medium"
                           >
-                            {showPw[f.key] ? (
-                              <EyeOff className="w-4 h-4" aria-hidden="true" />
-                            ) : (
-                              <Eye className="w-4 h-4" aria-hidden="true" />
-                            )}
-                          </button>
+                            {f.label}{" "}
+                            <span className="text-[#DC2626]" aria-hidden="true">*</span>
+                          </label>
+                          <div className="relative">
+                            <input
+                              id={`settings-pw-${f.key}`}
+                              name={f.key}
+                              required
+                              minLength={f.minLength}
+                              maxLength={PASSWORD_MAX_LENGTH}
+                              autoComplete={f.autoComplete}
+                              placeholder={f.label}
+                              type={showPw[f.key] ? "text" : "password"}
+                              value={pwForm[f.key]}
+                              onChange={(e) => {
+                                setPwForm({ ...pwForm, [f.key]: e.target.value });
+                                if (pwError) setPwError(null);
+                                if (pwFieldErrors[f.key]) {
+                                  setPwFieldErrors((prev) => ({
+                                    ...prev,
+                                    [f.key]: undefined,
+                                  }));
+                                }
+                              }}
+                              aria-invalid={Boolean(fieldErr)}
+                              aria-describedby={fieldErr ? errorId : undefined}
+                              className={`w-full min-h-[44px] px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] pr-12 transition-colors ${
+                                fieldErr
+                                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowPw({ ...showPw, [f.key]: !showPw[f.key] })
+                              }
+                              aria-label={
+                                showPw[f.key]
+                                  ? `Hide ${f.label}`
+                                  : `Show ${f.label}`
+                              }
+                              aria-pressed={showPw[f.key]}
+                              aria-controls={`settings-pw-${f.key}`}
+                              className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] rounded-lg cursor-pointer"
+                            >
+                              {showPw[f.key] ? (
+                                <EyeOff className="w-4 h-4" aria-hidden="true" />
+                              ) : (
+                                <Eye className="w-4 h-4" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+                          {fieldErr && (
+                            <p
+                              id={errorId}
+                              role="alert"
+                              className="text-xs text-[#B91C1C] mt-1.5"
+                            >
+                              {fieldErr}
+                            </p>
+                          )}
                         </div>
-                      </div>
-                    ))}
-                    {pwForm.newPw &&
-                      pwForm.confirm &&
-                      pwForm.newPw !== pwForm.confirm && (
-                        <p role="alert" className="text-[#B91C1C] text-xs">
-                          Passwords do not match.
-                        </p>
-                      )}
+                      );
+                    })}
                     {pwError && (
                       <div
                         role="alert"
@@ -827,39 +910,35 @@ export function SettingsPage() {
                           setShowPasswordForm(false);
                           setPwForm({ current: "", newPw: "", confirm: "" });
                           setPwError(null);
+                          setPwFieldErrors({});
                         }}
                         className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-xs font-medium"
                       >
                         Cancel
                       </button>
                       <button
-                        type="button"
-                        onClick={() => void savePassword()}
-                        disabled={
-                          !pwForm.current ||
-                          !pwForm.newPw ||
-                          pwForm.newPw !== pwForm.confirm ||
-                          isSavingPassword
-                        }
-                        className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold"
+                        type="submit"
+                        disabled={isSavingPassword}
+                        aria-busy={isSavingPassword}
+                        className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold"
                       >
                         {isSavingPassword ? (
                           <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />{" "}
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />{" "}
                             Saving...
                           </>
                         ) : pwSaved ? (
                           <>
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> Saved
                           </>
                         ) : (
                           <>
-                            <Lock className="w-3.5 h-3.5" /> Update Password
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" /> Update Password
                           </>
                         )}
                       </button>
                     </div>
-                  </div>
+                  </form>
                 )}
               </div>
             </Section>

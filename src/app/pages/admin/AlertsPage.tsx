@@ -21,6 +21,20 @@ import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
 import { refreshResidentCacheInBackground } from "@/app/services/syncService";
 import { canDeleteContent } from "@/app/utils/permissions";
+import {
+  ALERT_DATE_MIN,
+  ALERT_PRIORITIES,
+  ALERT_STATUSES,
+  FIELD_LIMITS,
+  SEARCH_MAX_LENGTH,
+  focusFirstInvalidField,
+  formatSafeDate,
+  getAlertDateMax,
+  getLocalIsoDate,
+  validateAlertForm,
+  type AlertField,
+  type FieldErrors,
+} from "@/app/utils/adminValidation";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
 
@@ -40,15 +54,27 @@ interface Alert {
 
 type AlertForm = Omit<Alert, "id">;
 
-const emptyForm: AlertForm = {
-  title: "",
-  description: "",
-  priority: "Medium",
-  status: "Active",
-  area: "",
-  date: new Date().toISOString().split("T")[0],
-  source: "",
+const ALERT_FIELD_IDS: Record<AlertField, string> = {
+  title: "alert-title",
+  priority: "alert-priority",
+  status: "alert-status",
+  description: "alert-description",
+  area: "alert-area",
+  source: "alert-source",
+  date: "alert-date",
 };
+
+function createEmptyAlertForm(): AlertForm {
+  return {
+    title: "",
+    description: "",
+    priority: "Medium",
+    status: "Active",
+    area: "",
+    date: getLocalIsoDate(),
+    source: "",
+  };
+}
 
 const priorityColors: Record<Priority, { bg: string; text: string; icon: typeof Bell }> = {
   Critical: { bg: "bg-[#FEF2F2]", text: "text-[#B91C1C]", icon: AlertTriangle },
@@ -90,7 +116,8 @@ export function AlertsPage() {
   const [filterStatus, setFilterStatus] = useState<"All" | AlertStatus>("All");
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<AlertForm>(emptyForm);
+  const [form, setForm] = useState<AlertForm>(createEmptyAlertForm);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<AlertField>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -139,7 +166,8 @@ export function AlertsPage() {
   });
 
   const openAdd = () => {
-    setForm({ ...emptyForm, date: new Date().toISOString().split("T")[0] });
+    setForm(createEmptyAlertForm());
+    setFieldErrors({});
     setEditingId(null);
     setShowModal(true);
   };
@@ -150,20 +178,28 @@ export function AlertsPage() {
       description: alert.description,
       priority: alert.priority,
       status: alert.status,
-      area: alert.area,
-      date: alert.date,
-      source: alert.source,
+      area: alert.area ?? "",
+      date: /^\d{4}-\d{2}-\d{2}$/.test(alert.date ?? "")
+        ? alert.date
+        : getLocalIsoDate(),
+      source: alert.source ?? "",
     });
+    setFieldErrors({});
     setEditingId(alert.id);
     setShowModal(true);
   };
 
   const handleSave = async () => {
-    if (!form.title.trim() || !form.description.trim()) {
-      toast.error("Title and description are required.");
+    const validation = validateAlertForm(form);
+    if (!validation.ok) {
+      setFieldErrors(validation.errors);
+      focusFirstInvalidField(ALERT_FIELD_IDS, validation.firstErrorField);
       return;
     }
     if (saving) return;
+
+    const payload = validation.value;
+    setFieldErrors({});
     setSaving(true);
 
     try {
@@ -172,7 +208,7 @@ export function AlertsPage() {
           toast.error("You must be signed in to save.");
           return;
         }
-        demoSandbox.saveAlert(form, editingId, {
+        demoSandbox.saveAlert(payload, editingId, {
           id: user.id,
           email: user.email,
           role: user.role,
@@ -190,7 +226,7 @@ export function AlertsPage() {
       if (editingId) {
         const { data: updatedRows, error } = await supabase
           .from("health_alerts")
-          .update(form)
+          .update(payload)
           .eq("id", editingId)
           .select("id");
 
@@ -203,7 +239,7 @@ export function AlertsPage() {
       } else {
         const { data: insertedRows, error } = await supabase
           .from("health_alerts")
-          .insert([form])
+          .insert([payload])
           .select("id");
 
         if (error) throw error;
@@ -369,6 +405,7 @@ export function AlertsPage() {
             <input
               id="alerts-search"
               type="search"
+              maxLength={SEARCH_MAX_LENGTH}
               placeholder="Search alerts..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -543,7 +580,7 @@ export function AlertsPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-3.5 border-t border-[#E2E8F0] text-xs text-[#475569]">
                       <div className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-[#64748B]" aria-hidden="true" />{alert.area}</div>
-                      <div className="flex items-center gap-1.5 font-mono"><Clock className="w-3.5 h-3.5 text-[#64748B]" aria-hidden="true" />{new Date(alert.date).toLocaleDateString()}</div>
+                      <div className="flex items-center gap-1.5 font-mono"><Clock className="w-3.5 h-3.5 text-[#64748B]" aria-hidden="true" />{formatSafeDate(alert.date)}</div>
                       <div className="flex items-center gap-1.5"><Info className="w-3.5 h-3.5 text-[#64748B]" aria-hidden="true" />Source: {alert.source}</div>
                     </div>
                   </div>
@@ -572,9 +609,9 @@ export function AlertsPage() {
               Cancel
             </button>
             <button
-              type="button"
+              type="submit"
+              form="alert-modal-form"
               disabled={saving}
-              onClick={() => void handleSave()}
               className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
@@ -583,24 +620,55 @@ export function AlertsPage() {
           </>
         }
       >
-        <div className="space-y-4">
+        <form
+          id="alert-modal-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSave();
+          }}
+          className="space-y-4"
+        >
           <div>
             <label
               htmlFor="alert-title"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Alert Title
+              Alert Title <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="alert-title"
+              name="title"
               type="text"
+              required
+              maxLength={FIELD_LIMITS.alertTitle.max}
               value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder="e.g. Dengue Case Surge"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              onChange={(e) => {
+                setForm({ ...form, title: e.target.value });
+                if (fieldErrors.title) {
+                  setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                }
+              }}
+              placeholder="e.g. Dengue Season Preparedness (DOH 5S)"
+              aria-invalid={Boolean(fieldErrors.title)}
+              aria-describedby={fieldErrors.title ? "alert-title-error" : undefined}
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                fieldErrors.title
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.title && (
+              <p
+                id="alert-title-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.title}
+              </p>
+            )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label
                 htmlFor="alert-priority"
@@ -610,12 +678,33 @@ export function AlertsPage() {
               </label>
               <select
                 id="alert-priority"
+                name="priority"
                 value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value as Priority })}
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                onChange={(e) => {
+                  setForm({ ...form, priority: e.target.value as Priority });
+                  if (fieldErrors.priority) {
+                    setFieldErrors((prev) => ({ ...prev, priority: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.priority)}
+                aria-describedby={
+                  fieldErrors.priority ? "alert-priority-error" : undefined
+                }
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
-                {["Critical", "High", "Medium", "Low"].map((p) => <option key={p} value={p}>{p}</option>)}
+                {ALERT_PRIORITIES.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
               </select>
+              {fieldErrors.priority && (
+                <p
+                  id="alert-priority-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.priority}
+                </p>
+              )}
             </div>
             <div>
               <label
@@ -626,29 +715,120 @@ export function AlertsPage() {
               </label>
               <select
                 id="alert-status"
+                name="status"
                 value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as AlertStatus })}
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                onChange={(e) => {
+                  setForm({ ...form, status: e.target.value as AlertStatus });
+                  if (fieldErrors.status) {
+                    setFieldErrors((prev) => ({ ...prev, status: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.status)}
+                aria-describedby={
+                  fieldErrors.status ? "alert-status-error" : undefined
+                }
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
-                {["Active", "Monitoring", "Resolved"].map((s) => <option key={s} value={s}>{s}</option>)}
+                {ALERT_STATUSES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
               </select>
+              {fieldErrors.status && (
+                <p
+                  id="alert-status-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.status}
+                </p>
+              )}
+            </div>
+            <div>
+              <label
+                htmlFor="alert-date"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Advisory Date <span className="text-[#DC2626]" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="alert-date"
+                name="date"
+                type="date"
+                required
+                min={ALERT_DATE_MIN}
+                max={getAlertDateMax()}
+                value={form.date}
+                onChange={(e) => {
+                  setForm({ ...form, date: e.target.value });
+                  if (fieldErrors.date) {
+                    setFieldErrors((prev) => ({ ...prev, date: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.date)}
+                aria-describedby={fieldErrors.date ? "alert-date-error" : undefined}
+                className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm font-mono text-[#0F172A] transition-colors ${
+                  fieldErrors.date
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
+              />
+              {fieldErrors.date && (
+                <p
+                  id="alert-date-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.date}
+                </p>
+              )}
             </div>
           </div>
           <div>
-            <label
-              htmlFor="alert-description"
-              className="block text-xs font-medium text-[#475569] mb-1.5"
-            >
-              Description & Instructions
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="alert-description"
+                className="block text-xs font-medium text-[#475569]"
+              >
+                Description & Instructions <span className="text-[#DC2626]" aria-hidden="true">*</span>
+              </label>
+              <span className="text-[11px] font-mono text-[#64748B]">
+                {form.description.length.toLocaleString()} /{" "}
+                {FIELD_LIMITS.alertDescription.max.toLocaleString()}
+              </span>
+            </div>
             <textarea
               id="alert-description"
+              name="description"
+              required
+              maxLength={FIELD_LIMITS.alertDescription.max}
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, description: e.target.value });
+                if (fieldErrors.description) {
+                  setFieldErrors((prev) => ({ ...prev, description: undefined }));
+                }
+              }}
               placeholder="Provide details and instructions for residents..."
               rows={3}
-              className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y"
+              aria-invalid={Boolean(fieldErrors.description)}
+              aria-describedby={
+                fieldErrors.description ? "alert-description-error" : undefined
+              }
+              className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] resize-y transition-colors ${
+                fieldErrors.description
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.description && (
+              <p
+                id="alert-description-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.description}
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -656,35 +836,83 @@ export function AlertsPage() {
                 htmlFor="alert-area"
                 className="block text-xs font-medium text-[#475569] mb-1.5"
               >
-                Affected Area
+                Affected Area <span className="text-[#DC2626]" aria-hidden="true">*</span>
               </label>
               <input
                 id="alert-area"
+                name="area"
                 type="text"
+                required
+                maxLength={FIELD_LIMITS.alertArea.max}
                 value={form.area}
-                onChange={(e) => setForm({ ...form, area: e.target.value })}
-                placeholder="e.g. Brgy. San Isidro"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                onChange={(e) => {
+                  setForm({ ...form, area: e.target.value });
+                  if (fieldErrors.area) {
+                    setFieldErrors((prev) => ({ ...prev, area: undefined }));
+                  }
+                }}
+                placeholder="Nationwide"
+                aria-invalid={Boolean(fieldErrors.area)}
+                aria-describedby={fieldErrors.area ? "alert-area-error" : undefined}
+                className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                  fieldErrors.area
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               />
+              {fieldErrors.area && (
+                <p
+                  id="alert-area-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.area}
+                </p>
+              )}
             </div>
             <div>
               <label
                 htmlFor="alert-source"
                 className="block text-xs font-medium text-[#475569] mb-1.5"
               >
-                Source
+                Source <span className="text-[#DC2626]" aria-hidden="true">*</span>
               </label>
               <input
                 id="alert-source"
+                name="source"
                 type="text"
+                required
+                maxLength={FIELD_LIMITS.alertSource.max}
                 value={form.source}
-                onChange={(e) => setForm({ ...form, source: e.target.value })}
-                placeholder="e.g. DOH Regional"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                onChange={(e) => {
+                  setForm({ ...form, source: e.target.value });
+                  if (fieldErrors.source) {
+                    setFieldErrors((prev) => ({ ...prev, source: undefined }));
+                  }
+                }}
+                placeholder="DOH / NDRRMC"
+                aria-invalid={Boolean(fieldErrors.source)}
+                aria-describedby={
+                  fieldErrors.source ? "alert-source-error" : undefined
+                }
+                className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                  fieldErrors.source
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               />
+              {fieldErrors.source && (
+                <p
+                  id="alert-source-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.source}
+                </p>
+              )}
             </div>
           </div>
-        </div>
+        </form>
       </AccessibleModal>
     </div>
   );

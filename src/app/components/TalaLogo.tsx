@@ -82,7 +82,7 @@ export function TalaLogo({
       className={`inline-flex items-center ${styles.container} select-none ${className}`}
     >
       {mark}
-      <span className="flex flex-col justify-center min-w-0">
+      <span className="flex flex-col items-start justify-center min-w-0 text-left">
         <span
           className={`font-bold tracking-tight text-[#0F766E] whitespace-nowrap ${styles.wordmark}`}
         >

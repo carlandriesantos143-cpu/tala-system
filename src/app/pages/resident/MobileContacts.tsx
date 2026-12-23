@@ -16,9 +16,11 @@ import { SyncIndicator } from "../../components/shared/SyncIndicator";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   PERSONAL_CONTACT_LABELS,
+  PHONE_MAX_LENGTH,
   removePersonalContactWithUndo,
   sanitizeDialNumber,
   validatePersonalContactInput,
+  type PersonalContactField,
   type PersonalContactLabel,
 } from "../../utils/personalContacts";
 
@@ -50,6 +52,9 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
   const [localLabel, setLocalLabel] =
     useState<PersonalContactLabel>("Health Center");
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<PersonalContactField, string>>
+  >({});
   const [savingLocal, setSavingLocal] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
@@ -118,12 +123,25 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
       localLabel,
     );
     if (!validation.valid || !validation.cleaned) {
-      setFormError(
-        validation.error || t.contacts.localContacts.validationFallback,
-      );
+      setFieldErrors(validation.fieldErrors ?? {});
+      if (!validation.fieldErrors?.name && !validation.fieldErrors?.phone) {
+        setFormError(
+          validation.error || t.contacts.localContacts.validationFallback,
+        );
+      }
+      const firstId =
+        validation.firstErrorField === "name"
+          ? "local-contact-name"
+          : validation.firstErrorField === "phone"
+            ? "local-contact-phone"
+            : null;
+      if (firstId) {
+        document.getElementById(firstId)?.focus();
+      }
       return;
     }
 
+    setFieldErrors({});
     setSavingLocal(true);
     try {
       await db.personalContacts.add({
@@ -198,6 +216,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
           <input
             type="search"
             inputMode="search"
+            maxLength={120}
             aria-label={t.contacts.searchLabel}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -251,6 +270,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
               onClick={() => {
                 setShowAddForm((prev) => !prev);
                 setFormError(null);
+                setFieldErrors({});
               }}
               className={`min-h-[48px] min-w-[48px] px-3.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 cursor-pointer ${
                 showAddForm
@@ -274,6 +294,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
 
           {showAddForm && (
             <form
+              noValidate
               onSubmit={(e) => void handleSavePersonalContact(e)}
               className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-3"
             >
@@ -286,17 +307,39 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                 </label>
                 <input
                   id="local-contact-name"
+                  name="name"
                   type="text"
+                  required
                   autoComplete="name"
                   maxLength={80}
                   value={localName}
                   onChange={(e) => {
                     setLocalName(e.target.value);
                     setFormError(null);
+                    if (fieldErrors.name) {
+                      setFieldErrors((prev) => ({ ...prev, name: undefined }));
+                    }
                   }}
                   placeholder={t.contacts.localContacts.namePlaceholder}
-                  className="w-full min-h-[48px] px-3.5 rounded-lg bg-white border border-[#CBD5E1] text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  aria-describedby={
+                    fieldErrors.name ? "local-contact-name-error" : undefined
+                  }
+                  className={`w-full min-h-[48px] px-3.5 rounded-lg bg-white border text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    fieldErrors.name
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
                 />
+                {fieldErrors.name && (
+                  <p
+                    id="local-contact-name-error"
+                    role="alert"
+                    className="text-xs font-medium text-[#B91C1C] mt-1"
+                  >
+                    {fieldErrors.name}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -308,17 +351,40 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                 </label>
                 <input
                   id="local-contact-phone"
+                  name="phone"
                   type="tel"
                   inputMode="tel"
+                  required
+                  maxLength={PHONE_MAX_LENGTH}
                   autoComplete="tel"
                   value={localPhone}
                   onChange={(e) => {
                     setLocalPhone(e.target.value);
                     setFormError(null);
+                    if (fieldErrors.phone) {
+                      setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                    }
                   }}
                   placeholder={t.contacts.localContacts.phonePlaceholder}
-                  className="w-full min-h-[48px] px-3.5 rounded-lg bg-white border border-[#CBD5E1] text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] focus:border-[#0F766E]"
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  aria-describedby={
+                    fieldErrors.phone ? "local-contact-phone-error" : undefined
+                  }
+                  className={`w-full min-h-[48px] px-3.5 rounded-lg bg-white border text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] transition-colors ${
+                    fieldErrors.phone
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
                 />
+                {fieldErrors.phone && (
+                  <p
+                    id="local-contact-phone-error"
+                    role="alert"
+                    className="text-xs font-medium text-[#B91C1C] mt-1"
+                  >
+                    {fieldErrors.phone}
+                  </p>
+                )}
               </div>
 
               <div>

@@ -10,10 +10,10 @@ import type {
 
 const rc = (u: Urgency): ResultConfig => ({
   urgency: u,
-  title: "",
-  description: "",
-  defaultAction: "",
-  escalationNote: "",
+  title: `${u} Guidance`,
+  description: `Summary for ${u}`,
+  defaultAction: `Follow ${u} care steps and consult a clinician as advised.`,
+  escalationNote: "Seek emergency care if symptoms worsen.",
   color: "",
 });
 
@@ -103,6 +103,40 @@ describe("validateTriageConfig — valid baseline", () => {
 });
 
 describe("validateTriageConfig — errors (block save)", () => {
+  it("blocks save when the medical disclaimer is blank", () => {
+    const d = base();
+    d.disclaimer = "   ";
+    expect(
+      errors(d).some(
+        (i) => i.step === 1 && i.message.toLowerCase().includes("disclaimer"),
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks save when Emergency result title or defaultAction is blank", () => {
+    const d = base();
+    d.resultConfigs[0] = {
+      ...d.resultConfigs[0],
+      title: "   ",
+      defaultAction: "",
+    };
+    const step5Errors = errors(d).filter((i) => i.step === 5);
+    expect(step5Errors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("blocks save on a coerced questionId: 0 target", () => {
+    const d = base();
+    d.symptomClusters[0].questions[0].yesBranch.target = {
+      type: "question",
+      questionId: 0,
+    };
+    expect(
+      errors(d).some(
+        (i) => i.step === 4 && i.message.toLowerCase().includes("missing"),
+      ),
+    ).toBe(true);
+  });
+
   it("flags when no age group is enabled", () => {
     const d = base();
     d.ageGroups[0].enabled = false;

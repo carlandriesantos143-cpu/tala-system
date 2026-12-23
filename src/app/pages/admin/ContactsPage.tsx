@@ -17,11 +17,21 @@ import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
 import { refreshResidentCacheInBackground } from "@/app/services/syncService";
 import { canDeleteContent } from "@/app/utils/permissions";
+import {
+  CONTACT_TYPES,
+  FIELD_LIMITS,
+  PHONE_MAX_LENGTH,
+  SEARCH_MAX_LENGTH,
+  focusFirstInvalidField,
+  validateContactForm,
+  type ContactField,
+  type FieldErrors,
+} from "@/app/utils/adminValidation";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
 
 interface Contact {
-  id: string; 
+  id: string;
   name: string;
   role: string;
   facility: string;
@@ -31,7 +41,17 @@ interface Contact {
   type: "Hospital" | "Health Center" | "Emergency" | "Government";
 }
 
-const types = ["Hospital", "Health Center", "Emergency", "Government"];
+const types = CONTACT_TYPES;
+
+const CONTACT_FIELD_IDS: Record<ContactField, string> = {
+  name: "contact-name",
+  role: "contact-role",
+  phone: "contact-phone",
+  facility: "contact-facility",
+  location: "contact-location",
+  type: "contacts-type",
+  status: "contacts-status",
+};
 
 type ContactForm = Omit<Contact, "id">;
 
@@ -56,6 +76,7 @@ export function ContactsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ContactForm>(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ContactField>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -105,20 +126,39 @@ export function ContactsPage() {
     return matchSearch && matchType && matchStatus;
   });
 
-  const openAdd = () => { setForm(emptyForm); setEditingId(null); setShowModal(true); };
+  const openAdd = () => {
+    setForm(emptyForm);
+    setFieldErrors({});
+    setEditingId(null);
+    setShowModal(true);
+  };
 
   const openEdit = (contact: Contact) => {
-    setForm({ name: contact.name, role: contact.role, facility: contact.facility, phone: contact.phone, location: contact.location, status: contact.status, type: contact.type });
+    setForm({
+      name: contact.name,
+      role: contact.role ?? "",
+      facility: contact.facility ?? "",
+      phone: contact.phone,
+      location: contact.location ?? "",
+      status: contact.status,
+      type: contact.type,
+    });
+    setFieldErrors({});
     setEditingId(contact.id);
     setShowModal(true);
   };
 
   const handleSave = async () => {
-    if (!form.name.trim() || !form.phone.trim()) {
-      toast.error("Name and phone number are required.");
+    const validation = validateContactForm(form);
+    if (!validation.ok) {
+      setFieldErrors(validation.errors);
+      focusFirstInvalidField(CONTACT_FIELD_IDS, validation.firstErrorField);
       return;
     }
     if (saving) return;
+
+    const payload = validation.value;
+    setFieldErrors({});
     setSaving(true);
 
     try {
@@ -127,7 +167,7 @@ export function ContactsPage() {
           toast.error("You must be signed in to save.");
           return;
         }
-        demoSandbox.saveContact(form, editingId, {
+        demoSandbox.saveContact(payload, editingId, {
           id: user.id,
           email: user.email,
           role: user.role,
@@ -145,7 +185,7 @@ export function ContactsPage() {
       if (editingId) {
         const { data: updatedRows, error } = await supabase
           .from("emergency_contacts")
-          .update(form)
+          .update(payload)
           .eq("id", editingId)
           .select("id");
 
@@ -158,7 +198,7 @@ export function ContactsPage() {
       } else {
         const { data: insertedRows, error } = await supabase
           .from("emergency_contacts")
-          .insert([form])
+          .insert([payload])
           .select("id");
 
         if (error) throw error;
@@ -323,6 +363,7 @@ export function ContactsPage() {
             <input
               id="contacts-search"
               type="search"
+              maxLength={SEARCH_MAX_LENGTH}
               placeholder="Search name, phone, facility, or location..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -541,9 +582,9 @@ export function ContactsPage() {
               Cancel
             </button>
             <button
-              type="button"
+              type="submit"
+              form="contact-modal-form"
               disabled={saving}
-              onClick={() => void handleSave()}
               className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
@@ -552,23 +593,54 @@ export function ContactsPage() {
           </>
         }
       >
-        <div className="space-y-4">
+        <form
+          id="contact-modal-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSave();
+          }}
+          className="space-y-4"
+        >
           <div>
             <label
               htmlFor="contact-name"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Name
+              Name <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="contact-name"
+              name="name"
               type="text"
+              required
+              maxLength={FIELD_LIMITS.contactName.max}
               autoComplete="organization"
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, name: e.target.value });
+                if (fieldErrors.name) {
+                  setFieldErrors((prev) => ({ ...prev, name: undefined }));
+                }
+              }}
               placeholder="Contact or facility name"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              aria-invalid={Boolean(fieldErrors.name)}
+              aria-describedby={fieldErrors.name ? "contact-name-error" : undefined}
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                fieldErrors.name
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.name && (
+              <p
+                id="contact-name-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.name}
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -576,33 +648,81 @@ export function ContactsPage() {
                 htmlFor="contact-role"
                 className="block text-xs font-medium text-[#475569] mb-1.5"
               >
-                Role
+                Role <span className="text-[#64748B] font-normal">(optional)</span>
               </label>
               <input
                 id="contact-role"
+                name="role"
                 type="text"
+                maxLength={FIELD_LIMITS.contactRole.max}
                 value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value })}
-                placeholder="e.g. Primary Care"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                onChange={(e) => {
+                  setForm({ ...form, role: e.target.value });
+                  if (fieldErrors.role) {
+                    setFieldErrors((prev) => ({ ...prev, role: undefined }));
+                  }
+                }}
+                placeholder="e.g. Primary Care (24/7)"
+                aria-invalid={Boolean(fieldErrors.role)}
+                aria-describedby={fieldErrors.role ? "contact-role-error" : undefined}
+                className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                  fieldErrors.role
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               />
+              {fieldErrors.role && (
+                <p
+                  id="contact-role-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.role}
+                </p>
+              )}
             </div>
             <div>
               <label
                 htmlFor="contact-phone"
                 className="block text-xs font-medium text-[#475569] mb-1.5"
               >
-                Phone
+                Phone <span className="text-[#DC2626]" aria-hidden="true">*</span>
               </label>
               <input
                 id="contact-phone"
+                name="phone"
                 type="tel"
+                inputMode="tel"
+                required
+                maxLength={PHONE_MAX_LENGTH}
                 autoComplete="tel"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="Phone number"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                onChange={(e) => {
+                  setForm({ ...form, phone: e.target.value });
+                  if (fieldErrors.phone) {
+                    setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                  }
+                }}
+                placeholder="911, (02) 8651-7800, or 0917-123-4567"
+                aria-invalid={Boolean(fieldErrors.phone)}
+                aria-describedby={
+                  fieldErrors.phone ? "contact-phone-error" : undefined
+                }
+                className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] transition-colors ${
+                  fieldErrors.phone
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               />
+              {fieldErrors.phone && (
+                <p
+                  id="contact-phone-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.phone}
+                </p>
+              )}
             </div>
           </div>
           <div>
@@ -610,33 +730,81 @@ export function ContactsPage() {
               htmlFor="contact-facility"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Facility
+              Facility <span className="text-[#64748B] font-normal">(optional)</span>
             </label>
             <input
               id="contact-facility"
+              name="facility"
               type="text"
+              maxLength={FIELD_LIMITS.contactFacility.max}
               value={form.facility}
-              onChange={(e) => setForm({ ...form, facility: e.target.value })}
-              placeholder="Facility name"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              onChange={(e) => {
+                setForm({ ...form, facility: e.target.value });
+                if (fieldErrors.facility) {
+                  setFieldErrors((prev) => ({ ...prev, facility: undefined }));
+                }
+              }}
+              placeholder="Facility or agency name"
+              aria-invalid={Boolean(fieldErrors.facility)}
+              aria-describedby={
+                fieldErrors.facility ? "contact-facility-error" : undefined
+              }
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                fieldErrors.facility
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.facility && (
+              <p
+                id="contact-facility-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.facility}
+              </p>
+            )}
           </div>
           <div>
             <label
               htmlFor="contact-location"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Location
+              Location <span className="text-[#64748B] font-normal">(optional)</span>
             </label>
             <input
               id="contact-location"
+              name="location"
               type="text"
+              maxLength={FIELD_LIMITS.contactLocation.max}
               autoComplete="street-address"
               value={form.location}
-              onChange={(e) => setForm({ ...form, location: e.target.value })}
-              placeholder="Address or area"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              onChange={(e) => {
+                setForm({ ...form, location: e.target.value });
+                if (fieldErrors.location) {
+                  setFieldErrors((prev) => ({ ...prev, location: undefined }));
+                }
+              }}
+              placeholder="e.g. Nationwide or street address"
+              aria-invalid={Boolean(fieldErrors.location)}
+              aria-describedby={
+                fieldErrors.location ? "contact-location-error" : undefined
+              }
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                fieldErrors.location
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.location && (
+              <p
+                id="contact-location-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.location}
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -648,12 +816,31 @@ export function ContactsPage() {
               </label>
               <select
                 id="contacts-type"
+                name="type"
                 value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value as Contact["type"] })}
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                onChange={(e) => {
+                  setForm({ ...form, type: e.target.value as Contact["type"] });
+                  if (fieldErrors.type) {
+                    setFieldErrors((prev) => ({ ...prev, type: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.type)}
+                aria-describedby={
+                  fieldErrors.type ? "contacts-type-error" : undefined
+                }
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
                 {types.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
+              {fieldErrors.type && (
+                <p
+                  id="contacts-type-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.type}
+                </p>
+              )}
             </div>
             <div>
               <label
@@ -664,16 +851,38 @@ export function ContactsPage() {
               </label>
               <select
                 id="contacts-status"
+                name="status"
                 value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as "Active" | "Inactive" })}
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                onChange={(e) => {
+                  setForm({
+                    ...form,
+                    status: e.target.value as "Active" | "Inactive",
+                  });
+                  if (fieldErrors.status) {
+                    setFieldErrors((prev) => ({ ...prev, status: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.status)}
+                aria-describedby={
+                  fieldErrors.status ? "contacts-status-error" : undefined
+                }
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
                 <option value="Active">Active</option>
                 <option value="Inactive">Inactive</option>
               </select>
+              {fieldErrors.status && (
+                <p
+                  id="contacts-status-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.status}
+                </p>
+              )}
             </div>
           </div>
-        </div>
+        </form>
       </AccessibleModal>
     </div>
   );

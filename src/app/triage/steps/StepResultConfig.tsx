@@ -2,6 +2,13 @@ import { useState } from "react";
 import { Edit2, X, Save, AlertCircle, AlertTriangle, Info, CheckCircle, ArrowUpRight, Clock, CalendarCheck } from "lucide-react";
 import type { ResultConfig, Urgency } from "../types";
 import { urgencyConfig } from "../types";
+import {
+  FIELD_LIMITS,
+  focusFirstInvalidField,
+  validateResultConfigForm,
+  type FieldErrors,
+  type ResultConfigField,
+} from "@/app/utils/adminValidation";
 
 interface Props {
   configs: ResultConfig[];
@@ -15,18 +22,41 @@ const urgencyIcons: Record<Urgency, typeof AlertCircle> = {
   "Non-Urgent": CheckCircle,
 };
 
+const RESULT_FIELD_IDS: Record<ResultConfigField, string> = {
+  title: "result-config-title",
+  description: "result-config-description",
+  timeframe: "result-config-timeframe",
+  followUp: "result-config-followup",
+  defaultAction: "result-config-default-action",
+  escalationNote: "result-config-escalation-note",
+};
+
 export function StepResultConfig({ configs, onChange }: Props) {
   const [editingUrgency, setEditingUrgency] = useState<Urgency | null>(null);
   const [form, setForm] = useState({ title: "", description: "", defaultAction: "", escalationNote: "", timeframe: "", followUp: "" });
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ResultConfigField>>({});
 
   const openEdit = (c: ResultConfig) => {
     setForm({ title: c.title, description: c.description, defaultAction: c.defaultAction, escalationNote: c.escalationNote, timeframe: c.timeframe || "", followUp: c.followUp || "" });
+    setFieldErrors({});
     setEditingUrgency(c.urgency);
   };
 
   const handleSave = () => {
     if (!editingUrgency) return;
-    onChange(configs.map((c) => c.urgency === editingUrgency ? { ...c, ...form } : c));
+    const validation = validateResultConfigForm(form);
+    if (!validation.ok) {
+      setFieldErrors(validation.errors);
+      focusFirstInvalidField(RESULT_FIELD_IDS, validation.firstErrorField);
+      return;
+    }
+
+    setFieldErrors({});
+    onChange(
+      configs.map((c) =>
+        c.urgency === editingUrgency ? { ...c, ...validation.value } : c,
+      ),
+    );
     setEditingUrgency(null);
   };
 
@@ -70,36 +100,98 @@ export function StepResultConfig({ configs, onChange }: Props) {
               </div>
 
               {isEditing ? (
-                <div className="p-5 space-y-4">
+                <form
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSave();
+                  }}
+                  className="p-5 space-y-4"
+                >
                   <div>
                     <label
                       htmlFor="result-config-title"
                       className="block text-xs font-medium text-[#475569] mb-1.5"
                     >
-                      Title
+                      Title <span className="text-[#DC2626]" aria-hidden="true">*</span>
                     </label>
                     <input
                       id="result-config-title"
+                      name="title"
                       type="text"
+                      required
+                      maxLength={FIELD_LIMITS.resultTitle.max}
                       value={form.title}
-                      onChange={(e) => setForm({ ...form, title: e.target.value })}
-                      className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E]"
+                      onChange={(e) => {
+                        setForm({ ...form, title: e.target.value });
+                        if (fieldErrors.title) {
+                          setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                        }
+                      }}
+                      aria-invalid={Boolean(fieldErrors.title)}
+                      aria-describedby={
+                        fieldErrors.title ? "result-config-title-error" : undefined
+                      }
+                      className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] transition-colors ${
+                        fieldErrors.title
+                          ? "border-[#DC2626] focus:border-[#DC2626]"
+                          : "border-[#CBD5E1] focus:border-[#0F766E]"
+                      }`}
                     />
+                    {fieldErrors.title && (
+                      <p
+                        id="result-config-title-error"
+                        role="alert"
+                        className="text-xs text-[#B91C1C] mt-1.5"
+                      >
+                        {fieldErrors.title}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label
                       htmlFor="result-config-description"
                       className="block text-xs font-medium text-[#475569] mb-1.5"
                     >
-                      Description
+                      Description <span className="text-[#DC2626]" aria-hidden="true">*</span>
                     </label>
                     <input
                       id="result-config-description"
+                      name="description"
                       type="text"
+                      required
+                      maxLength={FIELD_LIMITS.resultDescription.max}
                       value={form.description}
-                      onChange={(e) => setForm({ ...form, description: e.target.value })}
-                      className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E]"
+                      onChange={(e) => {
+                        setForm({ ...form, description: e.target.value });
+                        if (fieldErrors.description) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            description: undefined,
+                          }));
+                        }
+                      }}
+                      aria-invalid={Boolean(fieldErrors.description)}
+                      aria-describedby={
+                        fieldErrors.description
+                          ? "result-config-description-error"
+                          : undefined
+                      }
+                      className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] transition-colors ${
+                        fieldErrors.description
+                          ? "border-[#DC2626] focus:border-[#DC2626]"
+                          : "border-[#CBD5E1] focus:border-[#0F766E]"
+                      }`}
                     />
+                    {fieldErrors.description && (
+                      <p
+                        id="result-config-description-error"
+                        role="alert"
+                        className="text-xs text-[#B91C1C] mt-1.5"
+                      >
+                        {fieldErrors.description}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -108,16 +200,46 @@ export function StepResultConfig({ configs, onChange }: Props) {
                         className="block text-xs font-medium text-[#475569] mb-1.5"
                       >
                         <Clock className="w-3.5 h-3.5 inline mr-1" aria-hidden="true" />
-                        Response Timeframe
+                        Response Timeframe{" "}
+                        <span className="text-[#64748B] font-normal">(optional)</span>
                       </label>
                       <input
                         id="result-config-timeframe"
+                        name="timeframe"
                         type="text"
+                        maxLength={FIELD_LIMITS.resultTimeframe.max}
                         value={form.timeframe}
-                        onChange={(e) => setForm({ ...form, timeframe: e.target.value })}
+                        onChange={(e) => {
+                          setForm({ ...form, timeframe: e.target.value });
+                          if (fieldErrors.timeframe) {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              timeframe: undefined,
+                            }));
+                          }
+                        }}
                         placeholder="e.g. Within 4 hours"
-                        className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                        aria-invalid={Boolean(fieldErrors.timeframe)}
+                        aria-describedby={
+                          fieldErrors.timeframe
+                            ? "result-config-timeframe-error"
+                            : undefined
+                        }
+                        className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                          fieldErrors.timeframe
+                            ? "border-[#DC2626] focus:border-[#DC2626]"
+                            : "border-[#CBD5E1] focus:border-[#0F766E]"
+                        }`}
                       />
+                      {fieldErrors.timeframe && (
+                        <p
+                          id="result-config-timeframe-error"
+                          role="alert"
+                          className="text-xs text-[#B91C1C] mt-1.5"
+                        >
+                          {fieldErrors.timeframe}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label
@@ -125,16 +247,46 @@ export function StepResultConfig({ configs, onChange }: Props) {
                         className="block text-xs font-medium text-[#475569] mb-1.5"
                       >
                         <CalendarCheck className="w-3.5 h-3.5 inline mr-1" aria-hidden="true" />
-                        Follow-up Schedule
+                        Follow-up Schedule{" "}
+                        <span className="text-[#64748B] font-normal">(optional)</span>
                       </label>
                       <input
                         id="result-config-followup"
+                        name="followUp"
                         type="text"
+                        maxLength={FIELD_LIMITS.resultFollowUp.max}
                         value={form.followUp}
-                        onChange={(e) => setForm({ ...form, followUp: e.target.value })}
+                        onChange={(e) => {
+                          setForm({ ...form, followUp: e.target.value });
+                          if (fieldErrors.followUp) {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              followUp: undefined,
+                            }));
+                          }
+                        }}
                         placeholder="e.g. Daily check-in"
-                        className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                        aria-invalid={Boolean(fieldErrors.followUp)}
+                        aria-describedby={
+                          fieldErrors.followUp
+                            ? "result-config-followup-error"
+                            : undefined
+                        }
+                        className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                          fieldErrors.followUp
+                            ? "border-[#DC2626] focus:border-[#DC2626]"
+                            : "border-[#CBD5E1] focus:border-[#0F766E]"
+                        }`}
                       />
+                      {fieldErrors.followUp && (
+                        <p
+                          id="result-config-followup-error"
+                          role="alert"
+                          className="text-xs text-[#B91C1C] mt-1.5"
+                        >
+                          {fieldErrors.followUp}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -142,48 +294,110 @@ export function StepResultConfig({ configs, onChange }: Props) {
                       htmlFor="result-config-default-action"
                       className="block text-xs font-medium text-[#475569] mb-1.5"
                     >
-                      Default Action
+                      Default Action <span className="text-[#DC2626]" aria-hidden="true">*</span>
                     </label>
                     <textarea
                       id="result-config-default-action"
+                      name="defaultAction"
+                      required
+                      maxLength={FIELD_LIMITS.resultDefaultAction.max}
                       value={form.defaultAction}
-                      onChange={(e) => setForm({ ...form, defaultAction: e.target.value })}
+                      onChange={(e) => {
+                        setForm({ ...form, defaultAction: e.target.value });
+                        if (fieldErrors.defaultAction) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            defaultAction: undefined,
+                          }));
+                        }
+                      }}
                       rows={3}
-                      className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] resize-y"
+                      aria-invalid={Boolean(fieldErrors.defaultAction)}
+                      aria-describedby={
+                        fieldErrors.defaultAction
+                          ? "result-config-default-action-error"
+                          : undefined
+                      }
+                      className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] resize-y transition-colors ${
+                        fieldErrors.defaultAction
+                          ? "border-[#DC2626] focus:border-[#DC2626]"
+                          : "border-[#CBD5E1] focus:border-[#0F766E]"
+                      }`}
                     />
+                    {fieldErrors.defaultAction && (
+                      <p
+                        id="result-config-default-action-error"
+                        role="alert"
+                        className="text-xs text-[#B91C1C] mt-1.5"
+                      >
+                        {fieldErrors.defaultAction}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label
                       htmlFor="result-config-escalation-note"
                       className="block text-xs font-medium text-[#475569] mb-1.5"
                     >
-                      Escalation Note
+                      Escalation Note <span className="text-[#DC2626]" aria-hidden="true">*</span>
                     </label>
                     <textarea
                       id="result-config-escalation-note"
+                      name="escalationNote"
+                      required
+                      maxLength={FIELD_LIMITS.resultEscalationNote.max}
                       value={form.escalationNote}
-                      onChange={(e) => setForm({ ...form, escalationNote: e.target.value })}
+                      onChange={(e) => {
+                        setForm({ ...form, escalationNote: e.target.value });
+                        if (fieldErrors.escalationNote) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            escalationNote: undefined,
+                          }));
+                        }
+                      }}
                       rows={2}
-                      className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] resize-y"
+                      aria-invalid={Boolean(fieldErrors.escalationNote)}
+                      aria-describedby={
+                        fieldErrors.escalationNote
+                          ? "result-config-escalation-note-error"
+                          : undefined
+                      }
+                      className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] resize-y transition-colors ${
+                        fieldErrors.escalationNote
+                          ? "border-[#DC2626] focus:border-[#DC2626]"
+                          : "border-[#CBD5E1] focus:border-[#0F766E]"
+                      }`}
                     />
+                    {fieldErrors.escalationNote && (
+                      <p
+                        id="result-config-escalation-note-error"
+                        role="alert"
+                        className="text-xs text-[#B91C1C] mt-1.5"
+                      >
+                        {fieldErrors.escalationNote}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-wrap justify-end gap-3">
                     <button
                       type="button"
-                      onClick={() => setEditingUrgency(null)}
+                      onClick={() => {
+                        setFieldErrors({});
+                        setEditingUrgency(null);
+                      }}
                       className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-sm font-medium"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" /> Cancel
                     </button>
                     <button
-                      type="button"
-                      onClick={handleSave}
+                      type="submit"
                       className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer text-sm font-medium"
                     >
                       <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save Changes
                     </button>
                   </div>
-                </div>
+                </form>
               ) : (
                 <div className="p-5 space-y-4">
                   {/* Timeframe & Follow-up pills */}

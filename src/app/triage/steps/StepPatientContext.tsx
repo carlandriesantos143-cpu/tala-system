@@ -2,6 +2,16 @@ import { Plus, Edit2, Trash2, Users, Calendar, ArrowUp, ArrowDown } from "lucide
 import type { AgeGroup, UserType } from "../types";
 import { useState } from "react";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
+import {
+  FIELD_LIMITS,
+  focusFirstInvalidField,
+  nextNumericId,
+  validateAgeGroupForm,
+  validateUserTypeForm,
+  type AgeGroupField,
+  type FieldErrors,
+  type UserTypeField,
+} from "@/app/utils/adminValidation";
 
 interface Props {
   ageGroups: AgeGroup[];
@@ -16,29 +26,87 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
   const [modal, setModal] = useState<ModalMode>(null);
   const [ageForm, setAgeForm] = useState({ label: "", rangeDesc: "" });
   const [userForm, setUserForm] = useState({ label: "", description: "" });
+  const [ageErrors, setAgeErrors] = useState<FieldErrors<AgeGroupField>>({});
+  const [userErrors, setUserErrors] = useState<FieldErrors<UserTypeField>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<{ kind: "age" | "user"; id: number } | null>(null);
 
-  const openAddAge = () => { setAgeForm({ label: "", rangeDesc: "" }); setModal({ kind: "age", editing: null }); };
-  const openEditAge = (g: AgeGroup) => { setAgeForm({ label: g.label, rangeDesc: g.rangeDesc }); setModal({ kind: "age", editing: g }); };
-  const openAddUser = () => { setUserForm({ label: "", description: "" }); setModal({ kind: "user", editing: null }); };
-  const openEditUser = (u: UserType) => { setUserForm({ label: u.label, description: u.description }); setModal({ kind: "user", editing: u }); };
+  const openAddAge = () => {
+    setAgeForm({ label: "", rangeDesc: "" });
+    setAgeErrors({});
+    setModal({ kind: "age", editing: null });
+  };
+  const openEditAge = (g: AgeGroup) => {
+    setAgeForm({ label: g.label, rangeDesc: g.rangeDesc });
+    setAgeErrors({});
+    setModal({ kind: "age", editing: g });
+  };
+  const openAddUser = () => {
+    setUserForm({ label: "", description: "" });
+    setUserErrors({});
+    setModal({ kind: "user", editing: null });
+  };
+  const openEditUser = (u: UserType) => {
+    setUserForm({ label: u.label, description: u.description });
+    setUserErrors({});
+    setModal({ kind: "user", editing: u });
+  };
 
   const saveAge = () => {
-    if (!ageForm.label.trim()) return;
+    const editingId = modal?.kind === "age" ? modal.editing?.id : undefined;
+    const otherLabels = ageGroups
+      .filter((g) => g.id !== editingId)
+      .map((g) => g.label);
+    const validation = validateAgeGroupForm(ageForm, otherLabels);
+    if (!validation.ok) {
+      setAgeErrors(validation.errors);
+      focusFirstInvalidField(
+        { label: "age-group-label", rangeDesc: "age-group-range" },
+        validation.firstErrorField,
+      );
+      return;
+    }
+
+    setAgeErrors({});
+    const cleaned = validation.value;
     if (modal?.kind === "age" && modal.editing) {
-      onChangeAgeGroups(ageGroups.map((g) => g.id === modal.editing!.id ? { ...g, ...ageForm } : g));
+      onChangeAgeGroups(
+        ageGroups.map((g) =>
+          g.id === modal.editing!.id ? { ...g, ...cleaned } : g,
+        ),
+      );
     } else {
-      onChangeAgeGroups([...ageGroups, { id: Date.now(), ...ageForm, enabled: true }]);
+      const id = nextNumericId(ageGroups.map((g) => g.id));
+      onChangeAgeGroups([...ageGroups, { id, ...cleaned, enabled: true }]);
     }
     setModal(null);
   };
 
   const saveUser = () => {
-    if (!userForm.label.trim()) return;
+    const editingId = modal?.kind === "user" ? modal.editing?.id : undefined;
+    const otherLabels = userTypes
+      .filter((u) => u.id !== editingId)
+      .map((u) => u.label);
+    const validation = validateUserTypeForm(userForm, otherLabels);
+    if (!validation.ok) {
+      setUserErrors(validation.errors);
+      focusFirstInvalidField(
+        { label: "user-type-label", description: "user-type-desc" },
+        validation.firstErrorField,
+      );
+      return;
+    }
+
+    setUserErrors({});
+    const cleaned = validation.value;
     if (modal?.kind === "user" && modal.editing) {
-      onChangeUserTypes(userTypes.map((u) => u.id === modal.editing!.id ? { ...u, ...userForm } : u));
+      onChangeUserTypes(
+        userTypes.map((u) =>
+          u.id === modal.editing!.id ? { ...u, ...cleaned } : u,
+        ),
+      );
     } else {
-      onChangeUserTypes([...userTypes, { id: Date.now(), ...userForm, enabled: true }]);
+      const id = nextNumericId(userTypes.map((u) => u.id));
+      onChangeUserTypes([...userTypes, { id, ...cleaned, enabled: true }]);
     }
     setModal(null);
   };
@@ -332,8 +400,8 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
               Cancel
             </button>
             <button
-              type="button"
-              onClick={modal?.kind === "age" ? saveAge : saveUser}
+              type="submit"
+              form="patient-context-form"
               className="min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
             >
               {modal?.editing ? "Save Changes" : "Add"}
@@ -341,77 +409,196 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
           </>
         }
       >
-        {modal?.kind === "age" ? (
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="age-group-label"
-                className="block text-xs font-medium text-[#475569] mb-1.5"
-              >
-                Group Name
-              </label>
-              <input
-                id="age-group-label"
-                type="text"
-                value={ageForm.label}
-                onChange={(e) => setAgeForm({ ...ageForm, label: e.target.value })}
-                placeholder="e.g. Infant"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
-              />
+        <form
+          id="patient-context-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (modal?.kind === "age") saveAge();
+            else saveUser();
+          }}
+        >
+          {modal?.kind === "age" ? (
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="age-group-label"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
+                >
+                  Group Name{" "}
+                  <span className="text-[#DC2626]" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="age-group-label"
+                  name="label"
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.ageGroupLabel.max}
+                  value={ageForm.label}
+                  onChange={(e) => {
+                    setAgeForm({ ...ageForm, label: e.target.value });
+                    if (ageErrors.label) {
+                      setAgeErrors((prev) => ({ ...prev, label: undefined }));
+                    }
+                  }}
+                  placeholder="e.g. Infant"
+                  aria-invalid={Boolean(ageErrors.label)}
+                  aria-describedby={
+                    ageErrors.label ? "age-group-label-error" : undefined
+                  }
+                  className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    ageErrors.label
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
+                />
+                {ageErrors.label && (
+                  <p
+                    id="age-group-label-error"
+                    role="alert"
+                    className="text-xs text-[#B91C1C] mt-1.5"
+                  >
+                    {ageErrors.label}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label
+                  htmlFor="age-group-range"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
+                >
+                  Age Range Description{" "}
+                  <span className="text-[#DC2626]" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="age-group-range"
+                  name="rangeDesc"
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.ageGroupRange.max}
+                  value={ageForm.rangeDesc}
+                  onChange={(e) => {
+                    setAgeForm({ ...ageForm, rangeDesc: e.target.value });
+                    if (ageErrors.rangeDesc) {
+                      setAgeErrors((prev) => ({
+                        ...prev,
+                        rangeDesc: undefined,
+                      }));
+                    }
+                  }}
+                  placeholder="e.g. 1 - 11 months"
+                  aria-invalid={Boolean(ageErrors.rangeDesc)}
+                  aria-describedby={
+                    ageErrors.rangeDesc ? "age-group-range-error" : undefined
+                  }
+                  className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    ageErrors.rangeDesc
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
+                />
+                {ageErrors.rangeDesc && (
+                  <p
+                    id="age-group-range-error"
+                    role="alert"
+                    className="text-xs text-[#B91C1C] mt-1.5"
+                  >
+                    {ageErrors.rangeDesc}
+                  </p>
+                )}
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor="age-group-range"
-                className="block text-xs font-medium text-[#475569] mb-1.5"
-              >
-                Age Range Description
-              </label>
-              <input
-                id="age-group-range"
-                type="text"
-                value={ageForm.rangeDesc}
-                onChange={(e) => setAgeForm({ ...ageForm, rangeDesc: e.target.value })}
-                placeholder="e.g. 1 - 11 months"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
-              />
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="user-type-label"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
+                >
+                  User Type Name{" "}
+                  <span className="text-[#DC2626]" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="user-type-label"
+                  name="label"
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.userTypeLabel.max}
+                  value={userForm.label}
+                  onChange={(e) => {
+                    setUserForm({ ...userForm, label: e.target.value });
+                    if (userErrors.label) {
+                      setUserErrors((prev) => ({ ...prev, label: undefined }));
+                    }
+                  }}
+                  placeholder="e.g. Community Health Worker"
+                  aria-invalid={Boolean(userErrors.label)}
+                  aria-describedby={
+                    userErrors.label ? "user-type-label-error" : undefined
+                  }
+                  className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    userErrors.label
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
+                />
+                {userErrors.label && (
+                  <p
+                    id="user-type-label-error"
+                    role="alert"
+                    className="text-xs text-[#B91C1C] mt-1.5"
+                  >
+                    {userErrors.label}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label
+                  htmlFor="user-type-desc"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
+                >
+                  Description{" "}
+                  <span className="text-[#64748B] font-normal">(optional)</span>
+                </label>
+                <input
+                  id="user-type-desc"
+                  name="description"
+                  type="text"
+                  maxLength={FIELD_LIMITS.userTypeDesc.max}
+                  value={userForm.description}
+                  onChange={(e) => {
+                    setUserForm({ ...userForm, description: e.target.value });
+                    if (userErrors.description) {
+                      setUserErrors((prev) => ({
+                        ...prev,
+                        description: undefined,
+                      }));
+                    }
+                  }}
+                  placeholder="Brief description of this user type"
+                  aria-invalid={Boolean(userErrors.description)}
+                  aria-describedby={
+                    userErrors.description ? "user-type-desc-error" : undefined
+                  }
+                  className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    userErrors.description
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
+                />
+                {userErrors.description && (
+                  <p
+                    id="user-type-desc-error"
+                    role="alert"
+                    className="text-xs text-[#B91C1C] mt-1.5"
+                  >
+                    {userErrors.description}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="user-type-label"
-                className="block text-xs font-medium text-[#475569] mb-1.5"
-              >
-                User Type Name
-              </label>
-              <input
-                id="user-type-label"
-                type="text"
-                value={userForm.label}
-                onChange={(e) => setUserForm({ ...userForm, label: e.target.value })}
-                placeholder="e.g. Community Health Worker"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="user-type-desc"
-                className="block text-xs font-medium text-[#475569] mb-1.5"
-              >
-                Description
-              </label>
-              <input
-                id="user-type-desc"
-                type="text"
-                value={userForm.description}
-                onChange={(e) => setUserForm({ ...userForm, description: e.target.value })}
-                placeholder="Brief description of this user type"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
-              />
-            </div>
-          </div>
-        )}
+          )}
+        </form>
       </AccessibleModal>
     </div>
   );

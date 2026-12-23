@@ -41,8 +41,137 @@ function jsonResponse(payload: Record<string, unknown>, status = 200): Response 
   });
 }
 
+const EMAIL_MAX_LENGTH = 254;
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 128;
+const NAME_MIN_LENGTH = 2;
+const NAME_MAX_LENGTH = 100;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// eslint-disable-next-line no-control-regex
+const UNSAFE_INLINE_RE =
+  /[\u0000-\u001F\u007F\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+// eslint-disable-next-line no-control-regex
+const RAW_CONTROL_RE = /[\u0000-\u001F\u007F]/;
+
+const PERSON_NAME_ALLOWED_RE = /^[\p{L}\p{M}\s.'\-()]+$/u;
+
+function stripUnsafeChars(value: string): string {
+  return value.replace(/\t/g, " ").replace(UNSAFE_INLINE_RE, "");
+}
+
+function isValidUuid(value: string): boolean {
+  return UUID_RE.test(value.trim());
+}
+
 function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if (!email || email.length > EMAIL_MAX_LENGTH || /\s/.test(email)) {
+    return false;
+  }
+  const parts = email.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (
+    !local ||
+    !domain ||
+    local.length > 64 ||
+    domain.length > 253 ||
+    local.startsWith(".") ||
+    local.endsWith(".") ||
+    local.includes("..") ||
+    domain.startsWith(".") ||
+    domain.endsWith(".") ||
+    domain.includes("..") ||
+    !domain.includes(".")
+  ) {
+    return false;
+  }
+  const labels = domain.split(".");
+  const tld = labels[labels.length - 1];
+  if (
+    tld.length < 2 ||
+    !/^[a-z]{2,}$/.test(tld) ||
+    labels.some(
+      (lbl) =>
+        !lbl ||
+        lbl.length > 63 ||
+        lbl.startsWith("-") ||
+        lbl.endsWith("-") ||
+        !/^[a-z0-9-]+$/.test(lbl),
+    )
+  ) {
+    return false;
+  }
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local);
+}
+
+function validateStaffFullName(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  const cleaned =
+    typeof raw === "string"
+      ? stripUnsafeChars(raw).replace(/\s+/g, " ").trim()
+      : "";
+  if (!cleaned) {
+    return { ok: false, error: "Full name is required." };
+  }
+  if (cleaned.length < NAME_MIN_LENGTH) {
+    return {
+      ok: false,
+      error: `Full name must be at least ${NAME_MIN_LENGTH} characters.`,
+    };
+  }
+  if (cleaned.length > NAME_MAX_LENGTH) {
+    return {
+      ok: false,
+      error: `Full name must be ${NAME_MAX_LENGTH} characters or fewer.`,
+    };
+  }
+  if (!PERSON_NAME_ALLOWED_RE.test(cleaned)) {
+    return {
+      ok: false,
+      error:
+        "Full name may only include letters, spaces, periods, hyphens, and apostrophes.",
+    };
+  }
+  const letterCount = (cleaned.match(/\p{L}/gu) ?? []).length;
+  if (letterCount < 2) {
+    return { ok: false, error: "Full name must include at least 2 letters." };
+  }
+  return { ok: true, value: cleaned };
+}
+
+function validateStaffPassword(
+  raw: unknown,
+  label: string,
+): { ok: true; value: string } | { ok: false; error: string } {
+  const pw = typeof raw === "string" ? raw : "";
+  if (!pw || pw.trim().length === 0) {
+    return { ok: false, error: `${label} is required and cannot be blank spaces.` };
+  }
+  if (RAW_CONTROL_RE.test(pw)) {
+    return {
+      ok: false,
+      error: `${label} contains unsupported control characters.`,
+    };
+  }
+  if (pw !== pw.trim()) {
+    return { ok: false, error: `${label} cannot start or end with spaces.` };
+  }
+  if (pw.length < PASSWORD_MIN_LENGTH) {
+    return {
+      ok: false,
+      error: `${label} must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+    };
+  }
+  if (pw.length > PASSWORD_MAX_LENGTH) {
+    return {
+      ok: false,
+      error: `${label} must be ${PASSWORD_MAX_LENGTH} characters or fewer.`,
+    };
+  }
+  return { ok: true, value: pw };
 }
 
 function isValidRole(role: unknown): role is StaffRole {
@@ -170,25 +299,35 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // ── ACTION: create ────────────────────────────────────────────────────────
   if (body.action === "create") {
-    const fullName =
-      typeof body.full_name === "string" ? body.full_name.trim() : "";
-    const email =
-      typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    const password = typeof body.password === "string" ? body.password : "";
-    const role = body.role;
+    const nameCheck = validateStaffFullName(body.full_name);
+    if (!nameCheck.ok) {
+      return jsonResponse({ error: nameCheck.error }, 400);
+    }
+    const fullName = nameCheck.value;
 
-    if (!fullName) {
-      return jsonResponse({ error: "Full name is required." }, 400);
-    }
+    const email =
+      typeof body.email === "string"
+        ? stripUnsafeChars(body.email).trim().toLowerCase()
+        : "";
     if (!email || !isValidEmail(email)) {
-      return jsonResponse({ error: "A valid email address is required." }, 400);
-    }
-    if (password.length < 8) {
       return jsonResponse(
-        { error: "Temporary password must be at least 8 characters." },
+        {
+          error:
+            email.length > EMAIL_MAX_LENGTH
+              ? `Email address must be ${EMAIL_MAX_LENGTH} characters or fewer.`
+              : "A valid email address is required.",
+        },
         400,
       );
     }
+
+    const pwCheck = validateStaffPassword(body.password, "Temporary password");
+    if (!pwCheck.ok) {
+      return jsonResponse({ error: pwCheck.error }, 400);
+    }
+    const password = pwCheck.value;
+
+    const role = body.role;
     if (!isValidRole(role)) {
       return jsonResponse(
         { error: "Role must be 'health_staff' or 'super_admin'." },
@@ -357,12 +496,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const userId = typeof body.userId === "string" ? body.userId.trim() : "";
     const isActive = body.isActive;
 
-    if (!userId || typeof isActive !== "boolean") {
+    if (!userId || !isValidUuid(userId)) {
       return jsonResponse(
-        {
-          error:
-            "Fields 'userId' (string) and 'isActive' (boolean) are required.",
-        },
+        { error: "A valid staff account ID is required." },
+        400,
+      );
+    }
+
+    if (typeof isActive !== "boolean") {
+      return jsonResponse(
+        { error: "Field 'isActive' (boolean) is required." },
         400,
       );
     }
@@ -501,18 +644,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // ── ACTION: reset_password ────────────────────────────────────────────────
   if (body.action === "reset_password") {
     const userId = typeof body.userId === "string" ? body.userId.trim() : "";
-    const newPassword =
-      typeof body.newPassword === "string" ? body.newPassword : "";
 
-    if (!userId) {
-      return jsonResponse({ error: "Field 'userId' is required." }, 400);
-    }
-    if (newPassword.length < 8) {
+    if (!userId || !isValidUuid(userId)) {
       return jsonResponse(
-        { error: "New password must be at least 8 characters." },
+        { error: "A valid staff account ID is required." },
         400,
       );
     }
+
+    const pwCheck = validateStaffPassword(body.newPassword, "New password");
+    if (!pwCheck.ok) {
+      return jsonResponse({ error: pwCheck.error }, 400);
+    }
+    const newPassword = pwCheck.value;
 
     const { data: targetStaff, error: targetError } = await adminClient
       .from("bhw_users")

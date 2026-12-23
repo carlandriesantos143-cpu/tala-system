@@ -81,6 +81,7 @@ export default defineConfig({
           '**/tala-logo.svg',
           '**/dev-dist/**',
           '**/admin-charts-*.js',
+          '**/adminValidation-*.js',
           '**/AdminLayout-*.js',
           '**/DashboardPage-*.js',
           '**/AnalyticsPage-*.js',
@@ -97,7 +98,7 @@ export default defineConfig({
         runtimeCaching: [
           {
             // Cache lazy admin chunks on demand only when staff open /login or /admin.
-            urlPattern: /\/assets\/(admin-charts|AdminLayout|DashboardPage|AnalyticsPage|ArticlesPage|AlertsPage|ContactsPage|TriagePage|SettingsPage|UsersPage|AuditLogsPage|LoginPage)-.+\.js$/i,
+            urlPattern: /\/assets\/(admin-charts|adminValidation|AdminLayout|DashboardPage|AnalyticsPage|ArticlesPage|AlertsPage|ContactsPage|TriagePage|SettingsPage|UsersPage|AuditLogsPage|LoginPage)-.+\.js$/i,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'tala-admin-chunks-cache',

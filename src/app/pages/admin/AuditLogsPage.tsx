@@ -280,6 +280,7 @@ export function AuditLogsPage() {
             />
             <input
               type="search"
+              maxLength={120}
               aria-label="Search audit logs"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

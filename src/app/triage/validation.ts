@@ -25,13 +25,13 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
   const enabledUserTypes = data.userTypes.filter((u) => u.enabled);
   const knownAgeIds = new Set(data.ageGroups.map((a) => a.id));
   const enabledAgeIds = new Set(enabledAges.map((a) => a.id));
-  const resultUrgencies = new Set(data.resultConfigs.map((r) => r.urgency));
 
-  // ── Step 1: Disclaimer ────────────────────────────────────
+  // ── Step 1: Disclaimer (Required medical boundary — blocks publish if blank)
   if (!data.disclaimer || !data.disclaimer.trim()) {
     issues.push({
-      level: "warning",
-      message: "Disclaimer text is empty.",
+      level: "error",
+      message:
+        "Medical disclaimer is required: residents must see guidance scope before starting triage.",
       step: 1,
     });
   }
@@ -46,6 +46,16 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
     });
   }
 
+  for (const ag of data.ageGroups) {
+    if (!ag.label || !ag.label.trim()) {
+      issues.push({
+        level: "error",
+        message: "An age group has an empty label.",
+        step: 2,
+      });
+    }
+  }
+
   if (enabledUserTypes.length === 0) {
     issues.push({
       level: "error",
@@ -55,20 +65,71 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
     });
   }
 
+  for (const ut of data.userTypes) {
+    if (!ut.label || !ut.label.trim()) {
+      issues.push({
+        level: "error",
+        message: "A user type has an empty label.",
+        step: 2,
+      });
+    }
+  }
+
+  // ── Step 3: Red flags ─────────────────────────────────────
+  for (const rf of data.redFlags) {
+    if (!rf.symptom || !rf.symptom.trim() || !rf.instruction || !rf.instruction.trim()) {
+      issues.push({
+        level: "error",
+        message: "A red flag entry is missing its emergency symptom or action instruction.",
+        step: 3,
+      });
+    }
+  }
+
   // ── Step 5: Result configs ────────────────────────────────
-  if (!resultUrgencies.has("Emergency")) {
+  const emergencyConfig = data.resultConfigs.find(
+    (r) => r.urgency === "Emergency",
+  );
+  if (!emergencyConfig) {
     issues.push({
       level: "error",
       message:
         "Missing 'Emergency' result configuration: red-flag outcomes would render blank.",
       step: 5,
     });
+  } else {
+    if (!emergencyConfig.title || !emergencyConfig.title.trim()) {
+      issues.push({
+        level: "error",
+        message:
+          "The 'Emergency' result configuration must have a title.",
+        step: 5,
+      });
+    }
+    if (
+      !emergencyConfig.defaultAction ||
+      !emergencyConfig.defaultAction.trim()
+    ) {
+      issues.push({
+        level: "error",
+        message:
+          "The 'Emergency' result configuration must have a default action instruction.",
+        step: 5,
+      });
+    }
   }
   (["Urgent", "Semi-Urgent", "Non-Urgent"] as Urgency[]).forEach((u) => {
-    if (!resultUrgencies.has(u)) {
+    const cfg = data.resultConfigs.find((r) => r.urgency === u);
+    if (!cfg) {
       issues.push({
         level: "warning",
         message: `Missing '${u}' result configuration: residents will see a generic consult fallback.`,
+        step: 5,
+      });
+    } else if (!cfg.title?.trim() || !cfg.defaultAction?.trim()) {
+      issues.push({
+        level: "warning",
+        message: `Result configuration '${u}' is missing a title or default action.`,
         step: 5,
       });
     }
@@ -103,6 +164,13 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
   };
 
   for (const c of data.symptomClusters) {
+    if (!c.name || !c.name.trim()) {
+      issues.push({
+        level: "error",
+        message: "A symptom category has an empty name.",
+        step: 4,
+      });
+    }
     if (c.questions.length === 0) {
       issues.push({
         level: "warning",
@@ -118,6 +186,13 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
     const adjacency = new Map<number, number[]>();
 
     for (const q of c.questions) {
+      if (!q.question || !q.question.trim()) {
+        issues.push({
+          level: "error",
+          message: `In "${c.name}", a question has an empty prompt.`,
+          step: 4,
+        });
+      }
       checkAgeRefs(q.ageGroupIds, `Question "${trunc(q.question)}"`);
       const neighbors: number[] = [];
 
@@ -128,7 +203,7 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
       for (const [name, b] of branches) {
         if (b.target?.type === "question") {
           const targetId = b.target.questionId;
-          if (!qById.has(targetId)) {
+          if (!Number.isSafeInteger(targetId) || targetId <= 0 || !qById.has(targetId)) {
             issues.push({
               level: "error",
               message: `In "${c.name}", the ${name}-branch of "${trunc(q.question)}" points to a missing question target.`,

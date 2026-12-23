@@ -201,6 +201,7 @@ export function MobileArticles({
           <input
             type="search"
             inputMode="search"
+            maxLength={120}
             aria-label={t.guides.searchLabel}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

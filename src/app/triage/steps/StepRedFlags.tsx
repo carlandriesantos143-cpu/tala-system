@@ -2,6 +2,14 @@ import { useState } from "react";
 import { Plus, Edit2, Trash2, AlertCircle, AlertTriangle, ShieldAlert, ArrowUp, ArrowDown } from "lucide-react";
 import type { RedFlag } from "../types";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
+import {
+  FIELD_LIMITS,
+  focusFirstInvalidField,
+  nextNumericId,
+  validateRedFlagForm,
+  type FieldErrors,
+  type RedFlagField,
+} from "@/app/utils/adminValidation";
 
 interface Props {
   redFlags: RedFlag[];
@@ -19,17 +27,49 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<RedFlagField>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
 
-  const openAdd = () => { setForm(emptyForm); setEditingId(null); setShowModal(true); };
-  const openEdit = (f: RedFlag) => { setForm({ symptom: f.symptom, severity: f.severity, instruction: f.instruction }); setEditingId(f.id); setShowModal(true); };
+  const openAdd = () => {
+    setForm(emptyForm);
+    setFieldErrors({});
+    setEditingId(null);
+    setShowModal(true);
+  };
+  const openEdit = (f: RedFlag) => {
+    setForm({
+      symptom: f.symptom,
+      severity: f.severity,
+      instruction: f.instruction,
+    });
+    setFieldErrors({});
+    setEditingId(f.id);
+    setShowModal(true);
+  };
 
   const handleSave = () => {
-    if (!form.symptom.trim() || !form.instruction.trim()) return;
+    const validation = validateRedFlagForm(form);
+    if (!validation.ok) {
+      setFieldErrors(validation.errors);
+      focusFirstInvalidField(
+        {
+          symptom: "red-flag-symptom",
+          instruction: "red-flag-instruction",
+        },
+        validation.firstErrorField,
+      );
+      return;
+    }
+
+    setFieldErrors({});
+    const cleaned = validation.value;
     if (editingId) {
-      onChange(redFlags.map((f) => f.id === editingId ? { ...f, ...form } : f));
+      onChange(
+        redFlags.map((f) => (f.id === editingId ? { ...f, ...cleaned } : f)),
+      );
     } else {
-      onChange([...redFlags, { id: Date.now(), ...form }]);
+      const id = nextNumericId(redFlags.map((f) => f.id));
+      onChange([...redFlags, { id, ...cleaned }]);
     }
     setShowModal(false);
   };
@@ -200,8 +240,8 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
               Cancel
             </button>
             <button
-              type="button"
-              onClick={handleSave}
+              type="submit"
+              form="red-flag-form"
               className="min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
             >
               {editingId ? "Save Changes" : "Add Red Flag"}
@@ -209,22 +249,56 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
           </>
         }
       >
-        <div className="space-y-4">
+        <form
+          id="red-flag-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSave();
+          }}
+          className="space-y-4"
+        >
           <div>
             <label
               htmlFor="red-flag-symptom"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Emergency Symptom
+              Emergency Symptom{" "}
+              <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="red-flag-symptom"
+              name="symptom"
               type="text"
+              required
+              maxLength={FIELD_LIMITS.redFlagSymptom.max}
               value={form.symptom}
-              onChange={(e) => setForm({ ...form, symptom: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, symptom: e.target.value });
+                if (fieldErrors.symptom) {
+                  setFieldErrors((prev) => ({ ...prev, symptom: undefined }));
+                }
+              }}
               placeholder="e.g. Unconscious or unresponsive"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              aria-invalid={Boolean(fieldErrors.symptom)}
+              aria-describedby={
+                fieldErrors.symptom ? "red-flag-symptom-error" : undefined
+              }
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                fieldErrors.symptom
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.symptom && (
+              <p
+                id="red-flag-symptom-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.symptom}
+              </p>
+            )}
           </div>
           <fieldset>
             <legend className="block text-xs font-medium text-[#475569] mb-1.5">
@@ -239,7 +313,15 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
                     key={s}
                     type="button"
                     aria-pressed={sel}
-                    onClick={() => setForm({ ...form, severity: s })}
+                    onClick={() => {
+                      setForm({ ...form, severity: s });
+                      if (fieldErrors.severity) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          severity: undefined,
+                        }));
+                      }
+                    }}
                     className={`flex items-center justify-center gap-2 min-h-[44px] p-3 rounded-lg border-2 transition-colors cursor-pointer ${
                       sel
                         ? `${c.bg} border-current ${c.text}`
@@ -255,24 +337,65 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
                 );
               })}
             </div>
+            {fieldErrors.severity && (
+              <p role="alert" className="text-xs text-[#B91C1C] mt-1.5">
+                {fieldErrors.severity}
+              </p>
+            )}
           </fieldset>
           <div>
-            <label
-              htmlFor="red-flag-instruction"
-              className="block text-xs font-medium text-[#475569] mb-1.5"
-            >
-              Immediate Action Instruction
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="red-flag-instruction"
+                className="block text-xs font-medium text-[#475569]"
+              >
+                Immediate Action Instruction{" "}
+                <span className="text-[#DC2626]" aria-hidden="true">*</span>
+              </label>
+              <span className="text-[11px] font-mono text-[#64748B]">
+                {form.instruction.length} / {FIELD_LIMITS.redFlagInstruction.max}
+              </span>
+            </div>
             <textarea
               id="red-flag-instruction"
+              name="instruction"
+              required
+              maxLength={FIELD_LIMITS.redFlagInstruction.max}
               value={form.instruction}
-              onChange={(e) => setForm({ ...form, instruction: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, instruction: e.target.value });
+                if (fieldErrors.instruction) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    instruction: undefined,
+                  }));
+                }
+              }}
               placeholder="What should the responder do immediately?"
               rows={3}
-              className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y"
+              aria-invalid={Boolean(fieldErrors.instruction)}
+              aria-describedby={
+                fieldErrors.instruction
+                  ? "red-flag-instruction-error"
+                  : undefined
+              }
+              className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] resize-y transition-colors ${
+                fieldErrors.instruction
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.instruction && (
+              <p
+                id="red-flag-instruction-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.instruction}
+              </p>
+            )}
           </div>
-        </div>
+        </form>
       </AccessibleModal>
     </div>
   );

@@ -15,6 +15,15 @@ import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
 import { refreshResidentCacheInBackground } from "@/app/services/syncService";
 import { canDeleteContent } from "@/app/utils/permissions";
+import {
+  ARTICLE_CATEGORIES,
+  FIELD_LIMITS,
+  SEARCH_MAX_LENGTH,
+  focusFirstInvalidField,
+  validateArticleForm,
+  type ArticleField,
+  type FieldErrors,
+} from "@/app/utils/adminValidation";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
 
@@ -30,7 +39,14 @@ interface Article {
 
 type ArticleForm = Pick<Article, "title" | "content" | "category" | "status">;
 
-const categories = ["Prevention", "First Aid", "Nutrition", "Vaccination", "Chronic Care", "Maternal Health"];
+const categories = ARTICLE_CATEGORIES;
+
+const ARTICLE_FIELD_IDS: Record<ArticleField, string> = {
+  title: "article-title",
+  content: "article-content",
+  category: "articles-category",
+  status: "articles-status",
+};
 
 function normalizeCategory(raw: string | null | undefined): string {
   if (!raw) return "Prevention";
@@ -52,6 +68,7 @@ export function ArticlesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ArticleField>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -121,6 +138,7 @@ export function ArticlesPage() {
 
   const openAdd = () => {
     setForm(emptyForm);
+    setFieldErrors({});
     setEditingId(null);
     setShowModal(true);
   };
@@ -132,20 +150,17 @@ export function ArticlesPage() {
       category: normalizeCategory(article.category),
       status: article.status,
     });
+    setFieldErrors({});
     setEditingId(article.id);
     setShowModal(true);
   };
 
   // 2. Save or Update Article to Supabase
   const handleSave = async () => {
-    const trimmedTitle = form.title.trim();
-    const trimmedContent = form.content.trim();
-    if (!trimmedTitle) {
-      toast.error("Article title is required.");
-      return;
-    }
-    if (!trimmedContent) {
-      toast.error("Article content is required.");
+    const validation = validateArticleForm(form);
+    if (!validation.ok) {
+      setFieldErrors(validation.errors);
+      focusFirstInvalidField(ARTICLE_FIELD_IDS, validation.firstErrorField);
       return;
     }
     if (!user) {
@@ -154,16 +169,17 @@ export function ArticlesPage() {
     }
     if (saving) return;
 
-    const normalizedCategory = normalizeCategory(form.category);
+    const { title, content, category, status } = validation.value;
+    setFieldErrors({});
     setSaving(true);
     try {
       if (isDemoMode) {
         demoSandbox.saveArticle(
           {
-            title: trimmedTitle,
-            content: trimmedContent,
-            category: normalizedCategory,
-            status: form.status,
+            title,
+            content,
+            category,
+            status,
             created_by: user.id,
           },
           editingId,
@@ -184,10 +200,10 @@ export function ArticlesPage() {
         const { data: updatedRows, error } = await supabase
           .from("health_articles")
           .update({
-            title: trimmedTitle,
-            content: trimmedContent,
-            category: normalizedCategory,
-            status: form.status,
+            title,
+            content,
+            category,
+            status,
           })
           .eq("id", editingId)
           .select("id");
@@ -204,10 +220,10 @@ export function ArticlesPage() {
           .from("health_articles")
           .insert([
             {
-              title: trimmedTitle,
-              content: trimmedContent,
-              category: normalizedCategory,
-              status: form.status,
+              title,
+              content,
+              category,
+              status,
               created_by: user.id,
             },
           ])
@@ -390,6 +406,7 @@ export function ArticlesPage() {
             <input
               id="articles-search"
               type="search"
+              maxLength={SEARCH_MAX_LENGTH}
               placeholder="Search articles..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -590,9 +607,9 @@ export function ArticlesPage() {
               Cancel
             </button>
             <button
-              type="button"
+              type="submit"
+              form="article-modal-form"
               disabled={saving}
-              onClick={() => void handleSave()}
               className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
@@ -605,39 +622,101 @@ export function ArticlesPage() {
           </>
         }
       >
-        <div className="space-y-4">
+        <form
+          id="article-modal-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSave();
+          }}
+          className="space-y-4"
+        >
           <div>
             <label
               htmlFor="article-title"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Title
+              Title <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="article-title"
+              name="title"
               type="text"
+              required
+              maxLength={FIELD_LIMITS.articleTitle.max}
               value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, title: e.target.value });
+                if (fieldErrors.title) {
+                  setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                }
+              }}
               placeholder="Enter article title"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              aria-invalid={Boolean(fieldErrors.title)}
+              aria-describedby={fieldErrors.title ? "article-title-error" : undefined}
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                fieldErrors.title
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.title && (
+              <p
+                id="article-title-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.title}
+              </p>
+            )}
           </div>
 
           <div>
-            <label
-              htmlFor="article-content"
-              className="block text-xs font-medium text-[#475569] mb-1.5"
-            >
-              Content
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="article-content"
+                className="block text-xs font-medium text-[#475569]"
+              >
+                Content <span className="text-[#DC2626]" aria-hidden="true">*</span>
+              </label>
+              <span className="text-[11px] font-mono text-[#64748B]">
+                {form.content.length.toLocaleString()} /{" "}
+                {FIELD_LIMITS.articleContent.max.toLocaleString()}
+              </span>
+            </div>
             <textarea
               id="article-content"
+              name="content"
+              required
+              maxLength={FIELD_LIMITS.articleContent.max}
               value={form.content}
-              onChange={(e) => setForm({ ...form, content: e.target.value })}
-              placeholder="Write article content..."
+              onChange={(e) => {
+                setForm({ ...form, content: e.target.value });
+                if (fieldErrors.content) {
+                  setFieldErrors((prev) => ({ ...prev, content: undefined }));
+                }
+              }}
+              placeholder="Write article content (at least 20 characters)..."
               rows={5}
-              className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y"
+              aria-invalid={Boolean(fieldErrors.content)}
+              aria-describedby={
+                fieldErrors.content ? "article-content-error" : undefined
+              }
+              className={`w-full px-3.5 py-2.5 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] resize-y transition-colors ${
+                fieldErrors.content
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {fieldErrors.content && (
+              <p
+                id="article-content-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {fieldErrors.content}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -650,14 +729,33 @@ export function ArticlesPage() {
               </label>
               <select
                 id="articles-category"
+                name="category"
                 value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                onChange={(e) => {
+                  setForm({ ...form, category: e.target.value });
+                  if (fieldErrors.category) {
+                    setFieldErrors((prev) => ({ ...prev, category: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.category)}
+                aria-describedby={
+                  fieldErrors.category ? "articles-category-error" : undefined
+                }
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
                 {categories.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
+              {fieldErrors.category && (
+                <p
+                  id="articles-category-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.category}
+                </p>
+              )}
             </div>
             <div>
               <label
@@ -668,16 +766,38 @@ export function ArticlesPage() {
               </label>
               <select
                 id="articles-status"
+                name="status"
                 value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as "Published" | "Draft" })}
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                onChange={(e) => {
+                  setForm({
+                    ...form,
+                    status: e.target.value as "Published" | "Draft",
+                  });
+                  if (fieldErrors.status) {
+                    setFieldErrors((prev) => ({ ...prev, status: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.status)}
+                aria-describedby={
+                  fieldErrors.status ? "articles-status-error" : undefined
+                }
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
                 <option value="Draft">Draft</option>
                 <option value="Published">Published</option>
               </select>
+              {fieldErrors.status && (
+                <p
+                  id="articles-status-error"
+                  role="alert"
+                  className="text-xs text-[#B91C1C] mt-1.5"
+                >
+                  {fieldErrors.status}
+                </p>
+              )}
             </div>
           </div>
-        </div>
+        </form>
       </AccessibleModal>
     </div>
   );

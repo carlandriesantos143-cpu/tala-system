@@ -44,20 +44,52 @@ describe("personalContacts validation & dialing helpers", () => {
     ).toBe(false);
   });
 
-  it("rejects phone numbers with too few or too many digits", () => {
+  it("accepts all valid Philippine hotlines, landlines, and mobile formats", () => {
+    for (const phone of [
+      "911",
+      "143",
+      "1553",
+      "(02) 8651-7800",
+      "02-8911-5061",
+      "0917-123-4567",
+      "+63 917 123 4567",
+    ]) {
+      const res = validatePersonalContactInput(
+        "Health Hotline",
+        phone,
+        "Health Center",
+      );
+      expect(res.valid, `Expected "${phone}" to pass`).toBe(true);
+    }
+  });
+
+  it("rejects phone numbers with letters, scripts, bad punctuation, or invalid digit counts", () => {
+    for (const badPhone of [
+      "12",
+      "12345",
+      "1234567890123456",
+      "abc-def",
+      "abc",
+      "---",
+      "abc 911 <script>",
+      "=911",
+      "++911",
+      "0917-123-45",
+    ]) {
+      expect(
+        validatePersonalContactInput("Family ICE", badPhone, "Family / ICE")
+          .valid,
+        `Expected "${badPhone}" to be rejected`,
+      ).toBe(false);
+    }
+  });
+
+  it("rejects punctuation-only or numeric-only contact names", () => {
     expect(
-      validatePersonalContactInput("Family ICE", "12", "Family / ICE").valid,
+      validatePersonalContactInput("12345", "911", "Health Center").valid,
     ).toBe(false);
     expect(
-      validatePersonalContactInput(
-        "Family ICE",
-        "1234567890123456",
-        "Family / ICE",
-      ).valid,
-    ).toBe(false);
-    expect(
-      validatePersonalContactInput("Family ICE", "abc-def", "Family / ICE")
-        .valid,
+      validatePersonalContactInput("!!!", "911", "Health Center").valid,
     ).toBe(false);
   });
 

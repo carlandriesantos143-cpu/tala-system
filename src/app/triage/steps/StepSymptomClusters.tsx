@@ -26,6 +26,26 @@ import type {
 } from "../types";
 import { urgencyConfig, urgencyLevels } from "../types";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
+import {
+  FIELD_LIMITS,
+  focusFirstInvalidField,
+  nextNumericId,
+  validateClusterForm,
+  validateQuestionForm,
+  type ClusterField,
+  type FieldErrors,
+  type QuestionField,
+} from "@/app/utils/adminValidation";
+
+const QUESTION_FIELD_IDS: Record<QuestionField, string> = {
+  question: "question-prompt",
+  yesLabel: "branch-yes-label",
+  yesTarget: "branch-yes-next-question",
+  yesAction: "branch-yes-action",
+  noLabel: "branch-no-label",
+  noTarget: "branch-no-next-question",
+  noAction: "branch-no-action",
+};
 
 interface Props {
   clusters: SymptomCluster[];
@@ -72,6 +92,8 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
   const [modal, setModal] = useState<ModalMode>(null);
   const [clusterForm, setClusterForm] = useState(emptyCluster);
   const [questionForm, setQuestionForm] = useState<QuestionFormState>(emptyQuestion);
+  const [clusterErrors, setClusterErrors] = useState<FieldErrors<ClusterField>>({});
+  const [questionErrors, setQuestionErrors] = useState<FieldErrors<QuestionField>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<{
     kind: "cluster" | "question";
     id: number;
@@ -81,6 +103,7 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
   // Cluster CRUD
   const openAddCluster = () => {
     setClusterForm(emptyCluster);
+    setClusterErrors({});
     setModal({ kind: "cluster", editing: null });
   };
   const openEditCluster = (c: SymptomCluster) => {
@@ -89,20 +112,40 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
       description: c.description,
       ageGroupIds: c.ageGroupIds ?? [],
     });
+    setClusterErrors({});
     setModal({ kind: "cluster", editing: c });
   };
   const saveCluster = () => {
-    if (!clusterForm.name.trim()) return;
+    const editingId = modal?.kind === "cluster" ? modal.editing?.id : undefined;
+    const otherNames = clusters
+      .filter((c) => c.id !== editingId)
+      .map((c) => c.name);
+    const validation = validateClusterForm(clusterForm, otherNames);
+    if (!validation.ok) {
+      setClusterErrors(validation.errors);
+      focusFirstInvalidField(
+        { name: "cluster-name", description: "cluster-description" },
+        validation.firstErrorField,
+      );
+      return;
+    }
+
+    setClusterErrors({});
+    const cleaned = {
+      name: validation.value.name,
+      description: validation.value.description,
+      ageGroupIds: clusterForm.ageGroupIds,
+    };
     if (modal?.kind === "cluster" && modal.editing) {
       onChange(
         clusters.map((c) =>
-          c.id === modal.editing!.id ? { ...c, ...clusterForm } : c
+          c.id === modal.editing!.id ? { ...c, ...cleaned } : c
         )
       );
     } else {
       const newCluster: SymptomCluster = {
-        id: Date.now(),
-        ...clusterForm,
+        id: nextNumericId(clusters.map((c) => c.id)),
+        ...cleaned,
         questions: [],
       };
       onChange([...clusters, newCluster]);
@@ -162,6 +205,7 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
         ageEscalations: [],
       },
     });
+    setQuestionErrors({});
     setModal({ kind: "question", clusterId, editing: null });
   };
   const openEditQuestion = (clusterId: number, q: ClusterQuestion) => {
@@ -183,21 +227,30 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
           : { type: "result", urgency: q.noBranch.urgency },
       },
     });
+    setQuestionErrors({});
     setModal({ kind: "question", clusterId, editing: q });
   };
   const saveQuestion = () => {
-    if (!questionForm.question.trim() || modal?.kind !== "question") return;
+    if (modal?.kind !== "question") return;
     const cid = modal.clusterId;
-    // Sync urgency from target when target is result
-    const syncBranch = (b: typeof questionForm.yesBranch) => ({
-      ...b,
-      urgency: b.target.type === "result" ? b.target.urgency : b.urgency,
-    });
-    const synced = {
-      ...questionForm,
-      yesBranch: syncBranch(questionForm.yesBranch),
-      noBranch: syncBranch(questionForm.noBranch),
-    };
+    const clusterQuestions =
+      clusters.find((c) => c.id === cid)?.questions ?? [];
+    const otherQuestionIds = clusterQuestions
+      .filter((q) => q.id !== modal.editing?.id)
+      .map((q) => q.id);
+
+    const validation = validateQuestionForm(questionForm, otherQuestionIds);
+    if (!validation.ok) {
+      setQuestionErrors(validation.errors);
+      focusFirstInvalidField(QUESTION_FIELD_IDS, validation.firstErrorField);
+      return;
+    }
+
+    setQuestionErrors({});
+    const synced = validation.value;
+    const allQuestionIds = clusters.flatMap((c) =>
+      c.questions.map((q) => q.id),
+    );
     onChange(
       clusters.map((c) => {
         if (c.id !== cid) return c;
@@ -209,7 +262,13 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
             ),
           };
         }
-        return { ...c, questions: [...c.questions, { id: Date.now(), ...synced }] };
+        return {
+          ...c,
+          questions: [
+            ...c.questions,
+            { id: nextNumericId(allQuestionIds), ...synced },
+          ],
+        };
       })
     );
     setModal(null);
@@ -833,8 +892,8 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
               Cancel
             </button>
             <button
-              type="button"
-              onClick={modal?.kind === "cluster" ? saveCluster : saveQuestion}
+              type="submit"
+              form="cluster-question-modal-form"
               className="min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
             >
               {modal?.editing ? "Save Changes" : "Add"}
@@ -842,67 +901,133 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
           </>
         }
       >
-        {modal?.kind === "cluster" ? (
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="cluster-name"
-                className="block text-xs font-medium text-[#475569] mb-1.5"
-              >
-                Category Name
-              </label>
-              <input
-                id="cluster-name"
-                type="text"
-                value={clusterForm.name}
-                onChange={(e) =>
-                  setClusterForm({ ...clusterForm, name: e.target.value })
+        <form
+          id="cluster-question-modal-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (modal?.kind === "cluster") saveCluster();
+            else if (modal?.kind === "question") saveQuestion();
+          }}
+        >
+          {modal?.kind === "cluster" ? (
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="cluster-name"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
+                >
+                  Category Name{" "}
+                  <span className="text-[#DC2626]" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="cluster-name"
+                  name="name"
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.clusterName.max}
+                  value={clusterForm.name}
+                  onChange={(e) => {
+                    setClusterForm({ ...clusterForm, name: e.target.value });
+                    if (clusterErrors.name) {
+                      setClusterErrors((prev) => ({ ...prev, name: undefined }));
+                    }
+                  }}
+                  placeholder="e.g. Fever & Infection"
+                  aria-invalid={Boolean(clusterErrors.name)}
+                  aria-describedby={
+                    clusterErrors.name ? "cluster-name-error" : undefined
+                  }
+                  className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    clusterErrors.name
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
+                />
+                {clusterErrors.name && (
+                  <p
+                    id="cluster-name-error"
+                    role="alert"
+                    className="text-xs text-[#B91C1C] mt-1.5"
+                  >
+                    {clusterErrors.name}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label
+                  htmlFor="cluster-description"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
+                >
+                  Description{" "}
+                  <span className="text-[#64748B] font-normal">(optional)</span>
+                </label>
+                <input
+                  id="cluster-description"
+                  name="description"
+                  type="text"
+                  maxLength={FIELD_LIMITS.clusterDescription.max}
+                  value={clusterForm.description}
+                  onChange={(e) => {
+                    setClusterForm({
+                      ...clusterForm,
+                      description: e.target.value,
+                    });
+                    if (clusterErrors.description) {
+                      setClusterErrors((prev) => ({
+                        ...prev,
+                        description: undefined,
+                      }));
+                    }
+                  }}
+                  placeholder="Brief description"
+                  aria-invalid={Boolean(clusterErrors.description)}
+                  aria-describedby={
+                    clusterErrors.description
+                      ? "cluster-description-error"
+                      : undefined
+                  }
+                  className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                    clusterErrors.description
+                      ? "border-[#DC2626] focus:border-[#DC2626]"
+                      : "border-[#CBD5E1] focus:border-[#0F766E]"
+                  }`}
+                />
+                {clusterErrors.description && (
+                  <p
+                    id="cluster-description-error"
+                    role="alert"
+                    className="text-xs text-[#B91C1C] mt-1.5"
+                  >
+                    {clusterErrors.description}
+                  </p>
+                )}
+              </div>
+              <AgeGroupSelector
+                ageGroups={ageGroups}
+                selected={clusterForm.ageGroupIds}
+                onChange={(ids) =>
+                  setClusterForm({ ...clusterForm, ageGroupIds: ids })
                 }
-                placeholder="e.g. Fever & Infection"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                label="Show this category to age groups"
               />
             </div>
-            <div>
-              <label
-                htmlFor="cluster-description"
-                className="block text-xs font-medium text-[#475569] mb-1.5"
-              >
-                Description
-              </label>
-              <input
-                id="cluster-description"
-                type="text"
-                value={clusterForm.description}
-                onChange={(e) =>
-                  setClusterForm({
-                    ...clusterForm,
-                    description: e.target.value,
-                  })
-                }
-                placeholder="Brief description"
-                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
-              />
-            </div>
-            <AgeGroupSelector
-              ageGroups={ageGroups}
-              selected={clusterForm.ageGroupIds}
-              onChange={(ids) =>
-                setClusterForm({ ...clusterForm, ageGroupIds: ids })
+          ) : modal?.kind === "question" ? (
+            <QuestionFormEditor
+              form={questionForm}
+              onChange={setQuestionForm}
+              fieldErrors={questionErrors}
+              clearFieldError={(field) =>
+                setQuestionErrors((prev) => ({ ...prev, [field]: undefined }))
               }
-              label="Show this category to age groups"
+              ageGroups={ageGroups}
+              allQuestions={
+                clusters.find((c) => c.id === modal.clusterId)?.questions ?? []
+              }
+              editingId={modal.editing?.id}
             />
-          </div>
-        ) : modal?.kind === "question" ? (
-          <QuestionFormEditor
-            form={questionForm}
-            onChange={setQuestionForm}
-            ageGroups={ageGroups}
-            allQuestions={
-              clusters.find((c) => c.id === modal.clusterId)?.questions ?? []
-            }
-            editingId={modal.editing?.id}
-          />
-        ) : null}
+          ) : null}
+        </form>
       </AccessibleModal>
     </div>
   );
@@ -913,6 +1038,8 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
 function QuestionFormEditor({
   form,
   onChange,
+  fieldErrors,
+  clearFieldError,
   ageGroups,
   allQuestions,
   editingId,
@@ -924,6 +1051,8 @@ function QuestionFormEditor({
     noBranch: BranchOutcome;
   };
   onChange: (f: typeof form) => void;
+  fieldErrors: FieldErrors<QuestionField>;
+  clearFieldError: (field: QuestionField) => void;
   ageGroups: AgeGroup[];
   allQuestions: ClusterQuestion[];
   editingId?: number;
@@ -937,16 +1066,39 @@ function QuestionFormEditor({
           htmlFor="question-prompt"
           className="block text-xs font-medium text-[#475569] mb-1.5"
         >
-          Question
+          Question <span className="text-[#DC2626]" aria-hidden="true">*</span>
         </label>
         <input
           id="question-prompt"
+          name="question"
           type="text"
+          required
+          maxLength={FIELD_LIMITS.questionPrompt.max}
           value={form.question}
-          onChange={(e) => onChange({ ...form, question: e.target.value })}
+          onChange={(e) => {
+            onChange({ ...form, question: e.target.value });
+            if (fieldErrors.question) clearFieldError("question");
+          }}
           placeholder="e.g. Temperature above 39°C?"
-          className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+          aria-invalid={Boolean(fieldErrors.question)}
+          aria-describedby={
+            fieldErrors.question ? "question-prompt-error" : undefined
+          }
+          className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+            fieldErrors.question
+              ? "border-[#DC2626] focus:border-[#DC2626]"
+              : "border-[#CBD5E1] focus:border-[#0F766E]"
+          }`}
         />
+        {fieldErrors.question && (
+          <p
+            id="question-prompt-error"
+            role="alert"
+            className="text-xs text-[#B91C1C] mt-1.5"
+          >
+            {fieldErrors.question}
+          </p>
+        )}
       </div>
 
       <AgeGroupSelector
@@ -961,6 +1113,16 @@ function QuestionFormEditor({
         branchLabel="YES"
         branchColor="emerald"
         branch={form.yesBranch}
+        errors={{
+          label: fieldErrors.yesLabel,
+          target: fieldErrors.yesTarget,
+          action: fieldErrors.yesAction,
+        }}
+        onClearError={(kind) => {
+          if (kind === "label") clearFieldError("yesLabel");
+          else if (kind === "target") clearFieldError("yesTarget");
+          else clearFieldError("yesAction");
+        }}
         ageGroups={ageGroups}
         otherQuestions={otherQuestions}
         onChange={(b) => onChange({ ...form, yesBranch: b })}
@@ -971,6 +1133,16 @@ function QuestionFormEditor({
         branchLabel="NO"
         branchColor="gray"
         branch={form.noBranch}
+        errors={{
+          label: fieldErrors.noLabel,
+          target: fieldErrors.noTarget,
+          action: fieldErrors.noAction,
+        }}
+        onClearError={(kind) => {
+          if (kind === "label") clearFieldError("noLabel");
+          else if (kind === "target") clearFieldError("noTarget");
+          else clearFieldError("noAction");
+        }}
         ageGroups={ageGroups}
         otherQuestions={otherQuestions}
         onChange={(b) => onChange({ ...form, noBranch: b })}
@@ -985,6 +1157,8 @@ function BranchEditor({
   branchLabel,
   branchColor,
   branch,
+  errors,
+  onClearError,
   ageGroups,
   otherQuestions,
   onChange,
@@ -992,6 +1166,8 @@ function BranchEditor({
   branchLabel: "YES" | "NO";
   branchColor: "emerald" | "gray";
   branch: BranchOutcome;
+  errors: { label?: string; target?: string; action?: string };
+  onClearError: (kind: "label" | "target" | "action") => void;
   ageGroups: AgeGroup[];
   otherQuestions: ClusterQuestion[];
   onChange: (b: BranchOutcome) => void;
@@ -1004,6 +1180,7 @@ function BranchEditor({
   const targetType = branch.target?.type ?? "result";
 
   const setTarget = (t: BranchTarget) => {
+    onClearError("target");
     onChange({ ...branch, target: t, urgency: t.type === "result" ? t.urgency : branch.urgency });
   };
 
@@ -1025,16 +1202,40 @@ function BranchEditor({
             htmlFor={`branch-${prefix}-label`}
             className="block text-xs font-medium text-[#475569] mb-1"
           >
-            Branch Label
+            Branch Label{" "}
+            <span className="text-[#DC2626]" aria-hidden="true">*</span>
           </label>
           <input
             id={`branch-${prefix}-label`}
+            name={`${prefix}_label`}
             type="text"
+            required
+            maxLength={FIELD_LIMITS.branchLabel.max}
             value={branch.label}
-            onChange={(e) => onChange({ ...branch, label: e.target.value })}
+            onChange={(e) => {
+              onChange({ ...branch, label: e.target.value });
+              if (errors.label) onClearError("label");
+            }}
             placeholder={isYes ? "e.g. High Fever" : "e.g. Low-Grade Fever"}
-            className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            aria-invalid={Boolean(errors.label)}
+            aria-describedby={
+              errors.label ? `branch-${prefix}-label-error` : undefined
+            }
+            className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+              errors.label
+                ? "border-[#DC2626] focus:border-[#DC2626]"
+                : "border-[#CBD5E1] focus:border-[#0F766E]"
+            }`}
           />
+          {errors.label && (
+            <p
+              id={`branch-${prefix}-label-error`}
+              role="alert"
+              className="text-xs text-[#B91C1C] mt-1.5"
+            >
+              {errors.label}
+            </p>
+          )}
         </div>
 
         {/* Target type selector */}
@@ -1130,37 +1331,68 @@ function BranchEditor({
               htmlFor={`branch-${prefix}-next-question`}
               className="block text-xs font-medium text-[#475569] mb-1"
             >
-              Select Next Question
+              Select Next Question{" "}
+              <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             {otherQuestions.length === 0 ? (
-              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-3">
+              <div
+                id={`branch-${prefix}-next-question`}
+                tabIndex={-1}
+                className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-3"
+              >
                 <p className="text-[#92400E] text-xs">
                   No other questions available in this category. Add more
-                  questions first, then link them.
+                  questions first, or choose "Go to Result".
                 </p>
               </div>
             ) : (
               <select
                 id={`branch-${prefix}-next-question`}
-                value={
-                  branch.target?.type === "question"
-                    ? branch.target.questionId
-                    : ""
-                }
-                onChange={(e) =>
+                name={`${prefix}_next_question`}
+                value={(() => {
+                  const targetId =
+                    branch.target?.type === "question"
+                      ? branch.target.questionId
+                      : null;
+                  return targetId !== null &&
+                    otherQuestions.some((oq) => oq.id === targetId)
+                    ? String(targetId)
+                    : "";
+                })()}
+                onChange={(e) => {
+                  const parsed = Number.parseInt(e.target.value, 10);
                   setTarget({
                     type: "question",
-                    questionId: Number(e.target.value),
-                  })
+                    questionId:
+                      Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0,
+                  });
+                }}
+                aria-invalid={Boolean(errors.target)}
+                aria-describedby={
+                  errors.target ? `branch-${prefix}-target-error` : undefined
                 }
-                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+                className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] cursor-pointer transition-colors ${
+                  errors.target
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               >
+                <option value="">Select next question...</option>
                 {otherQuestions.map((oq, i) => (
                   <option key={oq.id} value={oq.id}>
                     Q{i + 1}: {oq.question}
                   </option>
                 ))}
               </select>
+            )}
+            {errors.target && (
+              <p
+                id={`branch-${prefix}-target-error`}
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {errors.target}
+              </p>
             )}
           </div>
         )}
@@ -1171,16 +1403,48 @@ function BranchEditor({
             htmlFor={`branch-${prefix}-action`}
             className="block text-xs font-medium text-[#475569] mb-1"
           >
-            Action / Instruction
+            Action / Instruction{" "}
+            {targetType === "result" ? (
+              <span className="text-[#DC2626]" aria-hidden="true">*</span>
+            ) : (
+              <span className="text-[#64748B] font-normal">(optional)</span>
+            )}
           </label>
           <textarea
             id={`branch-${prefix}-action`}
+            name={`${prefix}_action`}
+            required={targetType === "result"}
+            maxLength={FIELD_LIMITS.branchAction.max}
             value={branch.action}
-            onChange={(e) => onChange({ ...branch, action: e.target.value })}
-            placeholder="What to do..."
+            onChange={(e) => {
+              onChange({ ...branch, action: e.target.value });
+              if (errors.action) onClearError("action");
+            }}
+            placeholder={
+              targetType === "result"
+                ? "Guidance shown when this outcome is reached..."
+                : "Optional transition note..."
+            }
             rows={2}
-            className="w-full px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y"
+            aria-invalid={Boolean(errors.action)}
+            aria-describedby={
+              errors.action ? `branch-${prefix}-action-error` : undefined
+            }
+            className={`w-full px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] resize-y transition-colors ${
+              errors.action
+                ? "border-[#DC2626] focus:border-[#DC2626]"
+                : "border-[#CBD5E1] focus:border-[#0F766E]"
+            }`}
           />
+          {errors.action && (
+            <p
+              id={`branch-${prefix}-action-error`}
+              role="alert"
+              className="text-xs text-[#B91C1C] mt-1.5"
+            >
+              {errors.action}
+            </p>
+          )}
         </div>
 
         {/* Age-based escalation (optional) */}

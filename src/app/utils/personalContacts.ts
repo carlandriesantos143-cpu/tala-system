@@ -1,3 +1,13 @@
+import {
+  PHONE_MAX_LENGTH,
+  hasLetter,
+  sanitizeDialNumber,
+  stripUnsafeChars,
+  validatePhilippinePhone,
+} from "./phoneValidation";
+
+export { PHONE_MAX_LENGTH, sanitizeDialNumber, validatePhilippinePhone };
+
 export type PersonalContactLabel =
   | "Health Center"
   | "Hospital"
@@ -9,9 +19,13 @@ export const PERSONAL_CONTACT_LABELS: readonly PersonalContactLabel[] = [
   "Family / ICE",
 ] as const;
 
+export type PersonalContactField = "name" | "phone" | "label";
+
 export interface PersonalContactValidationResult {
   valid: boolean;
   error?: string;
+  fieldErrors?: Partial<Record<PersonalContactField, string>>;
+  firstErrorField?: PersonalContactField;
   cleaned?: {
     name: string;
     phone: string;
@@ -33,53 +47,49 @@ export interface PersonalContactStore {
 }
 
 /**
- * Strips non-dialable formatting characters while preserving leading `+`.
- */
-export function sanitizeDialNumber(phone: string): string {
-  const trimmed = phone.trim();
-  const hasLeadingPlus = trimmed.startsWith("+");
-  const digitsOnly = trimmed.replace(/[^0-9]/g, "");
-  return hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
-}
-
-/**
  * Pure validation helper for device-only `personalContacts` records stored in
  * Dexie IndexedDB (never uploaded to any server).
+ *
+ * Uses the exact same `validatePhilippinePhone` validator as Admin
+ * `ContactsPage.tsx` so resident and staff contact validation stay in lockstep.
  */
 export function validatePersonalContactInput(
   name: string,
   phone: string,
   label: string,
 ): PersonalContactValidationResult {
-  const cleanName = name.trim();
-  const cleanPhone = phone.trim();
-  const dialDigits = cleanPhone.replace(/[^0-9]/g, "");
+  const cleanName = stripUnsafeChars(name).replace(/\s+/g, " ").trim();
+  const fieldErrors: Partial<Record<PersonalContactField, string>> = {};
 
   if (cleanName.length < 2) {
-    return {
-      valid: false,
-      error: "Please enter a contact or facility name (at least 2 characters).",
-    };
+    fieldErrors.name =
+      "Please enter a contact or facility name (at least 2 characters).";
+  } else if (cleanName.length > 80) {
+    fieldErrors.name = "Contact name must be 80 characters or fewer.";
+  } else if (!hasLetter(cleanName)) {
+    fieldErrors.name =
+      "Contact name must include letters, not only numbers or symbols.";
   }
 
-  if (cleanName.length > 80) {
-    return {
-      valid: false,
-      error: "Contact name must be 80 characters or fewer.",
-    };
-  }
-
-  if (dialDigits.length < 3 || dialDigits.length > 15) {
-    return {
-      valid: false,
-      error: "Please enter a valid phone or hotline number (3 to 15 digits).",
-    };
+  const phoneCheck = validatePhilippinePhone(phone);
+  if (!phoneCheck.ok) {
+    fieldErrors.phone = phoneCheck.error;
   }
 
   if (!PERSONAL_CONTACT_LABELS.includes(label as PersonalContactLabel)) {
+    fieldErrors.label = "Please choose a valid contact category.";
+  }
+
+  const firstErrorField = (["name", "phone", "label"] as const).find((k) =>
+    Boolean(fieldErrors[k]),
+  );
+
+  if (firstErrorField) {
     return {
       valid: false,
-      error: "Please choose a valid contact category.",
+      error: fieldErrors[firstErrorField],
+      fieldErrors,
+      firstErrorField,
     };
   }
 
@@ -87,7 +97,7 @@ export function validatePersonalContactInput(
     valid: true,
     cleaned: {
       name: cleanName,
-      phone: cleanPhone,
+      phone: (phoneCheck as { ok: true; value: string }).value,
       label: label as PersonalContactLabel,
     },
   };

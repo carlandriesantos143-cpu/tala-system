@@ -25,8 +25,29 @@ import {
   normalizeUserRole,
   type UserRole,
 } from "@/app/utils/permissions";
+import {
+  EMAIL_MAX_LENGTH,
+  FIELD_LIMITS,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  SEARCH_MAX_LENGTH,
+  focusFirstInvalidField,
+  generateTempPassword,
+  validateProfileNameForm,
+  validateResetPasswordForm,
+  validateStaffCreateForm,
+  type FieldErrors,
+  type StaffCreateField,
+} from "@/app/utils/adminValidation";
 import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
+
+const ADD_STAFF_FIELD_IDS: Record<StaffCreateField, string> = {
+  full_name: "add-staff-name",
+  email: "add-staff-email",
+  password: "add-staff-password",
+  role: "add-staff-role",
+};
 
 interface StaffRow {
   id: string;
@@ -65,34 +86,6 @@ function formatDateTime(iso: string | null): string {
     minute: "2-digit",
     hour12: true,
   })}`;
-}
-
-function generateTempPassword(length = 14): string {
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lower = "abcdefghijkmnopqrstuvwxyz";
-  const digits = "23456789";
-  const symbols = "!@#$%&*";
-  const all = upper + lower + digits + symbols;
-
-  const bytes = new Uint32Array(length);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < length; i++) {
-      bytes[i] = Math.floor(Math.random() * 0xffffffff);
-    }
-  }
-
-  const chars = [
-    upper[bytes[0] % upper.length],
-    lower[bytes[1] % lower.length],
-    digits[bytes[2] % digits.length],
-    symbols[bytes[3] % symbols.length],
-  ];
-  for (let i = 4; i < length; i++) {
-    chars.push(all[bytes[i] % all.length]);
-  }
-  return chars.join("");
 }
 
 const DEFAULT_STAFF_ERROR =
@@ -305,6 +298,9 @@ export function UsersPage() {
   });
   const [showAddPassword, setShowAddPassword] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [addFieldErrors, setAddFieldErrors] = useState<
+    FieldErrors<StaffCreateField>
+  >({});
   const [creatingStaff, setCreatingStaff] = useState(false);
 
   // Edit Name Modal state
@@ -407,35 +403,32 @@ export function UsersPage() {
     });
     setShowAddPassword(false);
     setAddError(null);
+    setAddFieldErrors({});
     setShowAddModal(true);
   };
 
   const handleCreateStaff = async () => {
     if (!user) return;
-    const fullName = addForm.full_name.trim();
-    const email = addForm.email.trim().toLowerCase();
-    const password = addForm.password;
 
-    if (!fullName) {
-      setAddError("Full name is required.");
-      return;
-    }
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setAddError("Please enter a valid email address.");
-      return;
-    }
-    if (password.length < 8) {
-      setAddError("Temporary password must be at least 8 characters.");
+    const validation = validateStaffCreateForm(addForm);
+    if (!validation.ok) {
+      setAddFieldErrors(validation.errors);
+      setAddError(null);
+      focusFirstInvalidField(ADD_STAFF_FIELD_IDS, validation.firstErrorField);
       return;
     }
 
+    const { full_name: fullName, email, password, role: staffRole } =
+      validation.value;
+
+    setAddFieldErrors({});
     setAddError(null);
     setCreatingStaff(true);
 
     try {
       if (isDemoMode) {
         addDemoStaff(
-          { full_name: fullName, email, role: addForm.role },
+          { full_name: fullName, email, role: staffRole },
           { id: user.id, email: user.email, role: user.role },
         );
         await fetchStaff({ background: true });
@@ -449,7 +442,7 @@ export function UsersPage() {
         full_name: fullName,
         email,
         password,
-        role: addForm.role,
+        role: staffRole,
       });
 
       if (!result.ok) {
@@ -486,11 +479,13 @@ export function UsersPage() {
 
   const handleSaveName = async () => {
     if (!editingMember || !user) return;
-    const trimmed = editNameValue.trim();
-    if (!trimmed) {
-      setEditNameError("Display name cannot be empty.");
+    const validation = validateProfileNameForm({ full_name: editNameValue });
+    if (!validation.ok) {
+      setEditNameError(validation.errors.full_name ?? "Invalid display name.");
+      focusFirstInvalidField({ full_name: "edit-staff-name-input" }, "full_name");
       return;
     }
+    const trimmed = validation.value.full_name;
     if (trimmed === editingMember.full_name) {
       setEditingMember(null);
       return;
@@ -557,8 +552,14 @@ export function UsersPage() {
 
   const handleResetPassword = async () => {
     if (!resetTarget || !user) return;
-    if (resetPasswordValue.length < 8) {
-      setResetError("New password must be at least 8 characters.");
+    const validation = validateResetPasswordForm({
+      password: resetPasswordValue,
+    });
+    if (!validation.ok) {
+      setResetError(
+        validation.errors.password ?? "Please enter a valid new password.",
+      );
+      focusFirstInvalidField({ password: "reset-staff-pw-input" }, "password");
       return;
     }
 
@@ -582,7 +583,7 @@ export function UsersPage() {
       const result = await invokeStaffEdgeFunction({
         action: "reset_password",
         userId: resetTarget.id,
-        newPassword: resetPasswordValue,
+        newPassword: validation.value.password,
       });
 
       if (!result.ok) {
@@ -842,6 +843,7 @@ export function UsersPage() {
             <input
               id="users-search"
               type="search"
+              maxLength={SEARCH_MAX_LENGTH}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name or email..."
@@ -1129,9 +1131,9 @@ export function UsersPage() {
               Cancel
             </button>
             <button
-              type="button"
+              type="submit"
+              form="add-staff-form"
               disabled={creatingStaff}
-              onClick={() => void handleCreateStaff()}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {creatingStaff && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
@@ -1140,25 +1142,60 @@ export function UsersPage() {
           </>
         }
       >
-        <div className="space-y-4">
+        <form
+          id="add-staff-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCreateStaff();
+          }}
+          className="space-y-4"
+        >
           <div>
             <label
               htmlFor="add-staff-name"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Full Name
+              Full Name <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="add-staff-name"
+              name="full_name"
               type="text"
+              required
+              maxLength={FIELD_LIMITS.personName.max}
               autoComplete="name"
               value={addForm.full_name}
-              onChange={(e) =>
-                setAddForm({ ...addForm, full_name: e.target.value })
-              }
+              onChange={(e) => {
+                setAddForm({ ...addForm, full_name: e.target.value });
+                setAddError(null);
+                if (addFieldErrors.full_name) {
+                  setAddFieldErrors((prev) => ({
+                    ...prev,
+                    full_name: undefined,
+                  }));
+                }
+              }}
               placeholder="e.g. Nurse Clara Mendoza"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              aria-invalid={Boolean(addFieldErrors.full_name)}
+              aria-describedby={
+                addFieldErrors.full_name ? "add-staff-name-error" : undefined
+              }
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                addFieldErrors.full_name
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {addFieldErrors.full_name && (
+              <p
+                id="add-staff-name-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {addFieldErrors.full_name}
+              </p>
+            )}
           </div>
 
           <div>
@@ -1166,19 +1203,46 @@ export function UsersPage() {
               htmlFor="add-staff-email"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Email Address
+              Email Address <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="add-staff-email"
+              name="email"
               type="email"
+              required
+              maxLength={EMAIL_MAX_LENGTH}
               autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={addForm.email}
-              onChange={(e) =>
-                setAddForm({ ...addForm, email: e.target.value })
-              }
+              onChange={(e) => {
+                setAddForm({ ...addForm, email: e.target.value });
+                setAddError(null);
+                if (addFieldErrors.email) {
+                  setAddFieldErrors((prev) => ({ ...prev, email: undefined }));
+                }
+              }}
               placeholder="staff@tala-health.org"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              aria-invalid={Boolean(addFieldErrors.email)}
+              aria-describedby={
+                addFieldErrors.email ? "add-staff-email-error" : undefined
+              }
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                addFieldErrors.email
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {addFieldErrors.email && (
+              <p
+                id="add-staff-email-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {addFieldErrors.email}
+              </p>
+            )}
           </div>
 
           <div>
@@ -1187,13 +1251,19 @@ export function UsersPage() {
                 htmlFor="add-staff-password"
                 className="block text-xs font-medium text-[#475569]"
               >
-                Temporary Password (min. 8 characters)
+                Temporary Password (8–128 characters){" "}
+                <span className="text-[#DC2626]" aria-hidden="true">*</span>
               </label>
               <button
                 type="button"
                 onClick={() => {
                   setAddForm({ ...addForm, password: generateTempPassword() });
                   setShowAddPassword(true);
+                  setAddError(null);
+                  setAddFieldErrors((prev) => ({
+                    ...prev,
+                    password: undefined,
+                  }));
                 }}
                 className="inline-flex items-center gap-1 min-h-[44px] px-2 -mr-2 text-xs font-medium text-[#0F766E] hover:text-[#115E59] cursor-pointer"
               >
@@ -1204,20 +1274,42 @@ export function UsersPage() {
             <div className="relative">
               <input
                 id="add-staff-password"
+                name="password"
                 type={showAddPassword ? "text" : "password"}
+                required
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 value={addForm.password}
-                onChange={(e) =>
-                  setAddForm({ ...addForm, password: e.target.value })
-                }
+                onChange={(e) => {
+                  setAddForm({ ...addForm, password: e.target.value });
+                  setAddError(null);
+                  if (addFieldErrors.password) {
+                    setAddFieldErrors((prev) => ({
+                      ...prev,
+                      password: undefined,
+                    }));
+                  }
+                }}
                 placeholder="Enter or generate password"
-                className="w-full min-h-[44px] px-3.5 py-2 pr-12 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm font-mono text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                aria-invalid={Boolean(addFieldErrors.password)}
+                aria-describedby={
+                  addFieldErrors.password
+                    ? "add-staff-password-error"
+                    : undefined
+                }
+                className={`w-full min-h-[44px] px-3.5 py-2 pr-12 bg-white border rounded-lg text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] transition-colors ${
+                  addFieldErrors.password
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               />
               <button
                 type="button"
                 onClick={() => setShowAddPassword((v) => !v)}
                 aria-label={showAddPassword ? "Hide password" : "Show password"}
                 aria-pressed={showAddPassword}
+                aria-controls="add-staff-password"
                 className="absolute right-0 inset-y-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#64748B] hover:text-[#0F172A] cursor-pointer rounded-r-lg"
               >
                 {showAddPassword ? (
@@ -1227,6 +1319,15 @@ export function UsersPage() {
                 )}
               </button>
             </div>
+            {addFieldErrors.password && (
+              <p
+                id="add-staff-password-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {addFieldErrors.password}
+              </p>
+            )}
           </div>
 
           <div>
@@ -1238,15 +1339,32 @@ export function UsersPage() {
             </label>
             <select
               id="add-staff-role"
+              name="role"
               value={addForm.role}
-              onChange={(e) =>
-                setAddForm({ ...addForm, role: e.target.value as UserRole })
+              onChange={(e) => {
+                setAddForm({ ...addForm, role: e.target.value as UserRole });
+                if (addFieldErrors.role) {
+                  setAddFieldErrors((prev) => ({ ...prev, role: undefined }));
+                }
+              }}
+              aria-invalid={Boolean(addFieldErrors.role)}
+              aria-describedby={
+                addFieldErrors.role ? "add-staff-role-error" : undefined
               }
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
             >
               <option value="health_staff">Health Staff</option>
               <option value="super_admin">Super Admin</option>
             </select>
+            {addFieldErrors.role && (
+              <p
+                id="add-staff-role-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {addFieldErrors.role}
+              </p>
+            )}
           </div>
 
           {addError && (
@@ -1257,7 +1375,7 @@ export function UsersPage() {
               {addError}
             </div>
           )}
-        </div>
+        </form>
       </AccessibleModal>
 
       {/* Edit Name Modal */}
@@ -1279,9 +1397,9 @@ export function UsersPage() {
               Cancel
             </button>
             <button
-              type="button"
+              type="submit"
+              form="edit-staff-name-form"
               disabled={savingName}
-              onClick={() => void handleSaveName()}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {savingName && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
@@ -1290,34 +1408,56 @@ export function UsersPage() {
           </>
         }
       >
-        <div className="space-y-3">
+        <form
+          id="edit-staff-name-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSaveName();
+          }}
+          className="space-y-3"
+        >
           <div>
             <label
               htmlFor="edit-staff-name-input"
               className="block text-xs font-medium text-[#475569] mb-1.5"
             >
-              Full Name
+              Full Name <span className="text-[#DC2626]" aria-hidden="true">*</span>
             </label>
             <input
               id="edit-staff-name-input"
+              name="full_name"
               type="text"
+              required
+              maxLength={FIELD_LIMITS.personName.max}
               autoComplete="name"
               value={editNameValue}
-              onChange={(e) => setEditNameValue(e.target.value)}
+              onChange={(e) => {
+                setEditNameValue(e.target.value);
+                if (editNameError) setEditNameError(null);
+              }}
               placeholder="Enter staff display name"
-              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              aria-invalid={Boolean(editNameError)}
+              aria-describedby={
+                editNameError ? "edit-staff-name-error" : undefined
+              }
+              className={`w-full min-h-[44px] px-3.5 py-2 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] transition-colors ${
+                editNameError
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
             />
+            {editNameError && (
+              <p
+                id="edit-staff-name-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {editNameError}
+              </p>
+            )}
           </div>
-
-          {editNameError && (
-            <div
-              role="alert"
-              className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]"
-            >
-              {editNameError}
-            </div>
-          )}
-        </div>
+        </form>
       </AccessibleModal>
 
       {/* Reset Password Modal */}
@@ -1343,9 +1483,9 @@ export function UsersPage() {
               Cancel
             </button>
             <button
-              type="button"
+              type="submit"
+              form="reset-staff-pw-form"
               disabled={resettingPassword}
-              onClick={() => void handleResetPassword()}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {resettingPassword && (
@@ -1356,20 +1496,30 @@ export function UsersPage() {
           </>
         }
       >
-        <div className="space-y-3">
+        <form
+          id="reset-staff-pw-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleResetPassword();
+          }}
+          className="space-y-3"
+        >
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <label
                 htmlFor="reset-staff-pw-input"
                 className="block text-xs font-medium text-[#475569]"
               >
-                New Temporary Password (min. 8 characters)
+                New Temporary Password (8–128 characters){" "}
+                <span className="text-[#DC2626]" aria-hidden="true">*</span>
               </label>
               <button
                 type="button"
                 onClick={() => {
                   setResetPasswordValue(generateTempPassword());
                   setShowResetPassword(true);
+                  setResetError(null);
                 }}
                 className="inline-flex items-center gap-1 min-h-[44px] px-2 -mr-2 text-xs font-medium text-[#0F766E] hover:text-[#115E59] cursor-pointer"
               >
@@ -1380,12 +1530,27 @@ export function UsersPage() {
             <div className="relative">
               <input
                 id="reset-staff-pw-input"
+                name="newPassword"
                 type={showResetPassword ? "text" : "password"}
+                required
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 value={resetPasswordValue}
-                onChange={(e) => setResetPasswordValue(e.target.value)}
+                onChange={(e) => {
+                  setResetPasswordValue(e.target.value);
+                  if (resetError) setResetError(null);
+                }}
                 placeholder="Enter or generate password"
-                className="w-full min-h-[44px] px-3.5 py-2 pr-12 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm font-mono text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+                aria-invalid={Boolean(resetError)}
+                aria-describedby={
+                  resetError ? "reset-staff-pw-error" : undefined
+                }
+                className={`w-full min-h-[44px] px-3.5 py-2 pr-12 bg-white border rounded-lg text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] transition-colors ${
+                  resetError
+                    ? "border-[#DC2626] focus:border-[#DC2626]"
+                    : "border-[#CBD5E1] focus:border-[#0F766E]"
+                }`}
               />
               <button
                 type="button"
@@ -1394,6 +1559,7 @@ export function UsersPage() {
                   showResetPassword ? "Hide password" : "Show password"
                 }
                 aria-pressed={showResetPassword}
+                aria-controls="reset-staff-pw-input"
                 className="absolute right-0 inset-y-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#64748B] hover:text-[#0F172A] cursor-pointer rounded-r-lg"
               >
                 {showResetPassword ? (
@@ -1403,17 +1569,17 @@ export function UsersPage() {
                 )}
               </button>
             </div>
+            {resetError && (
+              <p
+                id="reset-staff-pw-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5 leading-relaxed"
+              >
+                {resetError}
+              </p>
+            )}
           </div>
-
-          {resetError && (
-            <div
-              role="alert"
-              className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C] leading-relaxed"
-            >
-              {resetError}
-            </div>
-          )}
-        </div>
+        </form>
       </AccessibleModal>
 
       {/* Role / Status Confirmation Dialog */}

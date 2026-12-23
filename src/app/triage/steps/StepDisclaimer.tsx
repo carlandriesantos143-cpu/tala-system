@@ -1,5 +1,10 @@
 import { useState } from "react";
 import { Edit2, Save, X, ShieldCheck } from "lucide-react";
+import {
+  FIELD_LIMITS,
+  focusFirstInvalidField,
+  validateDisclaimerForm,
+} from "@/app/utils/adminValidation";
 
 interface Props {
   disclaimer: string;
@@ -9,14 +14,26 @@ interface Props {
 export function StepDisclaimer({ disclaimer, onChange }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(disclaimer);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSave = () => {
-    onChange(draft);
+    const validation = validateDisclaimerForm(draft);
+    if (!validation.ok) {
+      setError(validation.errors.disclaimer ?? validation.message);
+      focusFirstInvalidField(
+        { disclaimer: "triage-disclaimer-text" },
+        "disclaimer",
+      );
+      return;
+    }
+    setError(null);
+    onChange(validation.value.disclaimer);
     setEditing(false);
   };
 
   const handleCancel = () => {
     setDraft(disclaimer);
+    setError(null);
     setEditing(false);
   };
 
@@ -34,7 +51,11 @@ export function StepDisclaimer({ disclaimer, onChange }: Props) {
         {!editing && (
           <button
             type="button"
-            onClick={() => { setDraft(disclaimer); setEditing(true); }}
+            onClick={() => {
+              setDraft(disclaimer);
+              setError(null);
+              setEditing(true);
+            }}
             className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 text-[#0F766E] bg-[#F0FDFA] border border-[#CCFBF1] hover:bg-[#CCFBF1]/60 rounded-lg transition-colors cursor-pointer text-sm font-medium"
           >
             <Edit2 className="w-4 h-4" aria-hidden="true" /> Edit Disclaimer
@@ -50,21 +71,56 @@ export function StepDisclaimer({ disclaimer, onChange }: Props) {
           </span>
         </div>
         {editing ? (
-          <div className="p-5">
-            <label
-              htmlFor="triage-disclaimer-text"
-              className="block text-xs font-medium text-[#475569] mb-1.5"
-            >
-              Triage Disclaimer Message
-            </label>
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSave();
+            }}
+            className="p-5"
+          >
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="triage-disclaimer-text"
+                className="block text-xs font-medium text-[#475569]"
+              >
+                Triage Disclaimer Message{" "}
+                <span className="text-[#DC2626]" aria-hidden="true">*</span>
+              </label>
+              <span className="text-[11px] font-mono text-[#64748B]">
+                {draft.length.toLocaleString()} /{" "}
+                {FIELD_LIMITS.disclaimer.max.toLocaleString()}
+              </span>
+            </div>
             <textarea
               id="triage-disclaimer-text"
+              name="disclaimer"
+              required
+              maxLength={FIELD_LIMITS.disclaimer.max}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (error) setError(null);
+              }}
               rows={6}
-              className="w-full px-4 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y leading-relaxed"
-              placeholder="Enter the disclaimer text shown before starting triage..."
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? "triage-disclaimer-error" : undefined}
+              className={`w-full px-4 py-3 bg-white border rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] resize-y leading-relaxed transition-colors ${
+                error
+                  ? "border-[#DC2626] focus:border-[#DC2626]"
+                  : "border-[#CBD5E1] focus:border-[#0F766E]"
+              }`}
+              placeholder="Enter the medical disclaimer shown before starting triage (at least 20 characters)..."
             />
+            {error && (
+              <p
+                id="triage-disclaimer-error"
+                role="alert"
+                className="text-xs text-[#B91C1C] mt-1.5"
+              >
+                {error}
+              </p>
+            )}
             <div className="flex flex-wrap justify-end gap-3 mt-4">
               <button
                 type="button"
@@ -74,18 +130,17 @@ export function StepDisclaimer({ disclaimer, onChange }: Props) {
                 <X className="w-3.5 h-3.5" aria-hidden="true" /> Cancel
               </button>
               <button
-                type="button"
-                onClick={handleSave}
+                type="submit"
                 className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
               >
                 <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save Changes
               </button>
             </div>
-          </div>
+          </form>
         ) : (
           <div className="p-5">
             <p className="text-[#475569] leading-relaxed whitespace-pre-wrap text-sm">
-              {disclaimer}
+              {disclaimer || "No disclaimer configured."}
             </p>
           </div>
         )}
