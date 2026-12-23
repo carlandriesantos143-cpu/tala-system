@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { LogOut, User, Bell, CheckCircle2, Inbox } from "lucide-react";
+import { LogOut, User, Bell, CheckCircle2, Inbox, Menu } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../../context/AuthContext";
 import { supabase } from "../../utils/supabase/client";
@@ -8,7 +8,8 @@ import { getRoleLabel } from "../../utils/permissions";
 
 interface HeaderProps {
   title: string;
-  onNavigate: (page: string) => void;
+  drawerOpen: boolean;
+  onOpenDrawer: () => void;
 }
 
 interface Notif {
@@ -32,7 +33,7 @@ function relativeTime(iso: string): string {
   return `${days}d ago`;
 }
 
-export function Header({ title, onNavigate }: HeaderProps) {
+export function Header({ title, drawerOpen, onOpenDrawer }: HeaderProps) {
   const navigate = useNavigate();
   const { user, role, isDemoMode, logout } = useAuth();
 
@@ -42,6 +43,7 @@ export function Header({ title, onNavigate }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<Notif[]>([]);
   const notifRef = useRef<HTMLDivElement>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement>(null);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
   const roleLabel = getRoleLabel(role);
@@ -154,6 +156,19 @@ export function Header({ title, onNavigate }: HeaderProps) {
     };
   }, [user?.id, isDemoMode]);
 
+  // Escape-key dismissal for notifications dropdown
+  useEffect(() => {
+    if (!showNotifications) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowNotifications(false);
+        notifTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showNotifications]);
+
   const handleLogout = async () => {
     await logout();
     navigate("/login");
@@ -171,38 +186,63 @@ export function Header({ title, onNavigate }: HeaderProps) {
   };
 
   return (
-    <header className="h-16 bg-white border-b border-[#E2E8F0] flex items-center justify-between px-8 shrink-0 relative z-40">
-      <div className="flex items-center gap-3">
-        <h2 className="text-[#0F172A] font-semibold text-lg">{title}</h2>
+    <header className="min-h-16 bg-white border-b border-[#E2E8F0] flex items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-2 shrink-0 relative z-40">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={onOpenDrawer}
+          aria-label="Open navigation menu"
+          aria-expanded={drawerOpen}
+          aria-controls="admin-sidebar-drawer"
+          className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer shrink-0"
+        >
+          <Menu className="w-5 h-5" aria-hidden="true" />
+        </button>
+
+        <h1 className="text-[#0F172A] font-semibold text-base sm:text-lg truncate">
+          {title}
+        </h1>
         {isDemoMode && (
-          <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] font-mono text-[11px]">
+          <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-mono text-[11px] font-semibold shrink-0">
             Sandbox Preview
           </span>
         )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {/* Notifications dropdown */}
-        <div className="relative mr-2" ref={notifRef}>
+        <div className="relative" ref={notifRef}>
           <button
+            ref={notifTriggerRef}
             type="button"
             onClick={handleNotificationClick}
-            className={`relative p-2 rounded-lg transition-colors duration-150 cursor-pointer ${
+            aria-expanded={showNotifications}
+            aria-controls="admin-notifications-panel"
+            aria-label={
+              unreadCount > 0
+                ? `Notifications (${unreadCount} unread)`
+                : "Notifications"
+            }
+            className={`relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition-colors duration-150 cursor-pointer ${
               showNotifications
-                ? "bg-[#F8FAFC] text-[#0F766E]"
+                ? "bg-[#F8FAFC] text-[#0F766E] border border-[#E2E8F0]"
                 : "text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
             }`}
-            aria-label="Notifications"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className="w-5 h-5" aria-hidden="true" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-[#DC2626] rounded-full border-2 border-white" />
+              <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-[#DC2626] rounded-full border-2 border-white" />
             )}
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-md border border-[#E2E8F0] overflow-hidden z-50">
-              <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC] flex justify-between items-center">
+            <div
+              id="admin-notifications-panel"
+              role="region"
+              aria-label="Recent triage notifications"
+              className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-xl border border-[#E2E8F0] overflow-hidden z-50"
+            >
+              <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC] flex justify-between items-center gap-2">
                 <span className="text-[#0F172A] font-semibold text-xs">
                   Recent Triage Activity
                 </span>
@@ -210,7 +250,7 @@ export function Header({ title, onNavigate }: HeaderProps) {
                   <button
                     type="button"
                     onClick={handleMarkAsRead}
-                    className="text-[#0F766E] hover:text-[#115E59] text-xs font-medium cursor-pointer"
+                    className="min-h-[44px] px-2 -my-2 -mr-2 text-[#0F766E] hover:text-[#115E59] text-xs font-medium cursor-pointer"
                   >
                     Mark all as read
                   </button>
@@ -229,17 +269,18 @@ export function Header({ title, onNavigate }: HeaderProps) {
                       >
                         <CheckCircle2
                           className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            notif.unread ? "text-[#15803D]" : "text-[#94A3B8]"
+                            notif.unread ? "text-[#15803D]" : "text-[#64748B]"
                           }`}
+                          aria-hidden="true"
                         />
                         <div>
                           <p className="text-[#0F172A] font-medium text-xs">
                             {notif.title}
                           </p>
-                          <p className="text-[#475569] leading-snug mt-0.5 text-[11px]">
+                          <p className="text-[#475569] leading-snug mt-0.5 text-xs">
                             {notif.message}
                           </p>
-                          <p className="text-[#64748B] font-mono mt-1 text-[10px]">
+                          <p className="text-[#64748B] font-mono mt-1 text-[11px]">
                             {relativeTime(notif.createdAt)}
                           </p>
                         </div>
@@ -249,7 +290,10 @@ export function Header({ title, onNavigate }: HeaderProps) {
                 ) : (
                   <div className="p-8 flex flex-col items-center justify-center text-center">
                     <div className="w-10 h-10 bg-[#F8FAFC] border border-[#E2E8F0] rounded-full flex items-center justify-center mb-3">
-                      <Inbox className="w-5 h-5 text-[#94A3B8]" />
+                      <Inbox
+                        className="w-5 h-5 text-[#64748B]"
+                        aria-hidden="true"
+                      />
                     </div>
                     <p className="text-[#475569] font-medium text-sm">
                       All caught up
@@ -264,19 +308,19 @@ export function Header({ title, onNavigate }: HeaderProps) {
           )}
         </div>
 
-        <div className="h-7 w-px bg-[#E2E8F0] mx-1" />
+        <div className="h-7 w-px bg-[#E2E8F0] mx-0.5 hidden sm:block" />
 
         {/* Profile info */}
         <button
           type="button"
-          onClick={() => onNavigate("settings")}
-          title="Go to Settings"
-          className="flex items-center gap-3 p-1.5 pr-3 rounded-lg hover:bg-[#F8FAFC] transition-colors cursor-pointer text-left"
+          onClick={() => navigate("/admin/settings")}
+          aria-label={`Account settings for ${displayName}`}
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center sm:justify-start gap-2.5 px-2 sm:pr-3 rounded-lg hover:bg-[#F8FAFC] transition-colors cursor-pointer text-left"
         >
           <div className="w-9 h-9 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center shrink-0">
-            <User className="w-4 h-4 text-[#0F766E]" />
+            <User className="w-4 h-4 text-[#0F766E]" aria-hidden="true" />
           </div>
-          <div className="leading-tight hidden sm:block">
+          <div className="leading-tight hidden md:block">
             <span className="text-[#0F172A] font-semibold block truncate max-w-[160px] text-xs">
               {displayName}
             </span>
@@ -293,10 +337,11 @@ export function Header({ title, onNavigate }: HeaderProps) {
         {/* Logout */}
         <button
           type="button"
-          onClick={handleLogout}
-          className="ml-1 flex items-center gap-2 px-3 py-2 text-[#DC2626] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-lg transition-colors duration-150 cursor-pointer font-medium text-xs"
+          onClick={() => void handleLogout()}
+          aria-label={isDemoMode ? "Exit Sandbox" : "Logout"}
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center gap-2 px-3 text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] rounded-lg transition-colors duration-150 cursor-pointer font-semibold text-xs"
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">
             {isDemoMode ? "Exit Sandbox" : "Logout"}
           </span>

@@ -25,9 +25,8 @@ export type BranchTarget =
   | { type: "result"; urgency: Urgency }
   | { type: "question"; questionId: number };
 
-// Age-based urgency override. Ang isang branch ay maaaring MAGTAAS ng urgency
-// para sa mga vulnerable na edad (hal. lagnat sa newborn). SAFETY: ito ay
-// nagtataas LAMANG — hindi kailanman nagpapababa (tingnan ang effectiveUrgency).
+// Age-based urgency override. A branch may only raise urgency for vulnerable
+// age groups (e.g. fever in newborns) and never lower it (see effectiveUrgency).
 export interface AgeEscalation {
   ageGroupIds: number[];
   urgency: Urgency;
@@ -38,14 +37,14 @@ export interface BranchOutcome {
   urgency: Urgency;
   action: string;
   target: BranchTarget;
-  // OPTIONAL — kung wala, base urgency lang ang gagamitin (backward-compatible).
+  // Optional: when omitted, base urgency applies (backward-compatible).
   ageEscalations?: AgeEscalation[];
 }
 
 export interface ClusterQuestion {
   id: number;
   question: string;
-  // OPTIONAL — kung wala/empty, ipapakita sa LAHAT ng edad (backward-compatible).
+  // Optional: when omitted or empty, shown to all age groups.
   ageGroupIds?: number[];
   yesBranch: BranchOutcome;
   noBranch: BranchOutcome;
@@ -55,7 +54,7 @@ export interface SymptomCluster {
   id: number;
   name: string;
   description: string;
-  // OPTIONAL — kung wala/empty, ipapakita sa LAHAT ng edad (backward-compatible).
+  // Optional: when omitted or empty, shown to all age groups.
   ageGroupIds?: number[];
   questions: ClusterQuestion[];
 }
@@ -72,7 +71,7 @@ export interface ResultConfig {
 }
 
 export interface TriageFlowData {
-  // Bersyon ng schema para sa hinaharang na migration. Kung wala, ituring na v1.
+  // Schema version for safe forward migrations (defaults to v1 if omitted).
   schemaVersion?: number;
   disclaimer: string;
   ageGroups: AgeGroup[];
@@ -91,8 +90,7 @@ export const urgencyConfig: Record<Urgency, { bg: string; text: string; dot: str
 
 export const urgencyLevels: Urgency[] = ["Emergency", "Urgent", "Semi-Urgent", "Non-Urgent"];
 
-// Numeric na ranggo ng urgency — mas mataas = mas urgent. Iisang source of truth
-// para sa runtime at editor (dating naka-hardcode sa loob ng determineResult).
+// Numeric urgency rank (higher = more urgent). Single source of truth for runtime and editor.
 export const urgencyRank: Record<Urgency, number> = {
   Emergency: 4,
   Urgent: 3,
@@ -100,8 +98,7 @@ export const urgencyRank: Record<Urgency, number> = {
   "Non-Urgent": 1,
 };
 
-// Visibility rule: kung walang ageGroupIds (undefined o empty), ipakita sa LAHAT.
-// Kung walang piniling edad (ageId === null), ipakita rin lahat (defensive).
+// Visibility rule: if ageGroupIds is omitted/empty or ageId is null, show to all ages.
 export function isVisibleForAge(
   ageGroupIds: number[] | undefined,
   ageId: number | null,
@@ -111,10 +108,8 @@ export function isVisibleForAge(
   return ageGroupIds.includes(ageId);
 }
 
-// SAFETY-CRITICAL: ibinabalik ang epektibong urgency ng isang branch para sa
-// napiling edad. Ang age escalation ay maaari LAMANG magtaas ng urgency —
-// kailanman hindi nagpapababa. Kaya ginagamit ang max() ng base at anumang
-// tumutugmang escalation. Ang maling config ay hindi makakababa ng emergency.
+// Safety-critical: returns effective urgency for the selected age group.
+// Age escalations can only raise urgency and can never downgrade an emergency.
 export function effectiveUrgency(
   branch: BranchOutcome,
   ageId: number | null,

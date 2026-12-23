@@ -31,7 +31,7 @@ export default defineConfig({
         theme_color: '#0F766E',
         background_color: '#ffffff',
         display: 'standalone',
-        start_url: '/',
+        start_url: '/app',
         icons: [
           {
             src: '/pwa-192x192.png',

@@ -19,6 +19,19 @@ export interface PersonalContactValidationResult {
   };
 }
 
+export interface PersonalContactRecord {
+  id?: number;
+  name: string;
+  phone: string;
+  label: PersonalContactLabel;
+  createdAt: string;
+}
+
+export interface PersonalContactStore {
+  delete: (id: number) => Promise<void>;
+  add: (record: Omit<PersonalContactRecord, "id">) => Promise<unknown>;
+}
+
 /**
  * Strips non-dialable formatting characters while preserving leading `+`.
  */
@@ -76,6 +89,43 @@ export function validatePersonalContactInput(
       name: cleanName,
       phone: cleanPhone,
       label: label as PersonalContactLabel,
+    },
+  };
+}
+
+/**
+ * Deletes a personal contact from local device storage and returns an
+ * idempotent `restore()` handler so a 5-second Undo toast can safely recover
+ * accidentally removed ICE/clinic contacts without duplicating entries.
+ */
+export async function removePersonalContactWithUndo(
+  store: PersonalContactStore,
+  contact: PersonalContactRecord,
+): Promise<{ deleted: boolean; restore: () => Promise<boolean> }> {
+  if (contact.id === undefined) {
+    return {
+      deleted: false,
+      restore: async () => false,
+    };
+  }
+
+  const snapshot: Omit<PersonalContactRecord, "id"> = {
+    name: contact.name,
+    phone: contact.phone,
+    label: contact.label,
+    createdAt: contact.createdAt,
+  };
+
+  await store.delete(contact.id);
+
+  let restored = false;
+  return {
+    deleted: true,
+    restore: async () => {
+      if (restored) return false;
+      restored = true;
+      await store.add(snapshot);
+      return true;
     },
   };
 }

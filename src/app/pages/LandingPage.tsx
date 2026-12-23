@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ArrowRight, ShieldCheck, WifiOff, CloudOff } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +10,13 @@ import {
   useOfflineStatus,
   useSandboxUnlocked,
 } from "../hooks/useConnectivity";
+import {
+  isResidentOnboarded,
+  isStandaloneDisplayMode,
+  markResidentOnboarded,
+  shouldAutoRedirectToApp,
+  shouldShowStaffPortalOnLanding,
+} from "../utils/onboardingGate";
 
 export function LandingPage() {
   const navigate = useNavigate();
@@ -17,6 +25,24 @@ export function LandingPage() {
   const sandboxUnlocked = useSandboxUnlocked(location.search);
   const { simulatedOffline, pendingOutboxCount, toggleSimulatedOffline } =
     useOfflineStatus();
+
+  const shouldRedirect = shouldAutoRedirectToApp({
+    search: location.search,
+    standalone: isStandaloneDisplayMode(),
+    onboarded: isResidentOnboarded(),
+    sandboxUnlocked,
+  });
+
+  useEffect(() => {
+    if (shouldRedirect) {
+      navigate("/app", { replace: true });
+    }
+  }, [shouldRedirect, navigate]);
+
+  const handleOpenGuide = () => {
+    markResidentOnboarded();
+    navigate("/app");
+  };
 
   const handleToggleSimOffline = async () => {
     const next = !simulatedOffline;
@@ -32,8 +58,14 @@ export function LandingPage() {
     }
   };
 
+  if (shouldRedirect) {
+    return null;
+  }
+
+  const showStaffPortal = shouldShowStaffPortalOnLanding(sandboxUnlocked);
+
   return (
-    <main className="w-full max-w-md min-h-dvh mx-auto px-5 py-6 bg-white flex flex-col justify-between">
+    <main className="w-full max-w-md min-h-dvh mx-auto px-5 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-white flex flex-col justify-between">
       <header className="flex items-center justify-between gap-2 pb-4 border-b border-[#E2E8F0]">
         <TalaLogo size="md" subtitle={t.common.appSubtitle} />
         <LanguageToggle />
@@ -79,7 +111,7 @@ export function LandingPage() {
         <div className="pt-1">
           <button
             type="button"
-            onClick={() => navigate("/app")}
+            onClick={handleOpenGuide}
             className="w-full min-h-[48px] px-5 py-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
           >
             <span>{t.landing.openGuideCta}</span>
@@ -91,16 +123,19 @@ export function LandingPage() {
         {sandboxUnlocked && (
           <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5">
-                <CloudOff className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+              <p className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5 flex-wrap">
+                <CloudOff
+                  className="w-3.5 h-3.5 text-[#B45309] shrink-0"
+                  aria-hidden="true"
+                />
                 <span>{t.trustBar.simulateOffline}</span>
                 {pendingOutboxCount > 0 && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706]">
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-semibold">
                     {pendingOutboxCount} {t.trustBar.queuedSuffix}
                   </span>
                 )}
               </p>
-              <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
+              <p className="text-xs text-[#64748B] mt-0.5 leading-snug">
                 {t.landing.simulateOfflineHint}
               </p>
             </div>
@@ -109,9 +144,9 @@ export function LandingPage() {
               role="switch"
               aria-checked={simulatedOffline}
               onClick={() => void handleToggleSimOffline()}
-              className={`shrink-0 min-h-[40px] px-3 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+              className={`shrink-0 min-h-[48px] min-w-[56px] px-3 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
                 simulatedOffline
-                  ? "bg-[#D97706] border-[#D97706] text-white"
+                  ? "bg-[#B45309] border-[#B45309] text-white"
                   : "bg-white border-[#E2E8F0] text-[#0F172A] hover:border-[#0F766E]"
               }`}
             >
@@ -123,17 +158,19 @@ export function LandingPage() {
 
       <footer className="space-y-3 pt-4">
         <MedicalDisclaimer compact />
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <p className="text-[11px] font-mono text-[#64748B] leading-snug">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p className="text-xs font-sans text-[#64748B] leading-relaxed max-w-[34ch]">
             {t.landing.footerLine}
           </p>
-          <button
-            type="button"
-            onClick={() => navigate("/login")}
-            className="text-[11px] font-medium text-[#64748B] hover:text-[#0F766E] underline underline-offset-2 transition-colors duration-150 cursor-pointer py-1"
-          >
-            {t.landing.staffPortalCta}
-          </button>
+          {showStaffPortal && (
+            <button
+              type="button"
+              onClick={() => navigate("/login")}
+              className="min-h-[48px] min-w-[48px] px-3 text-xs font-medium text-[#475569] hover:text-[#0F766E] underline underline-offset-2 transition-colors duration-150 cursor-pointer"
+            >
+              {t.landing.staffPortalCta}
+            </button>
+          )}
         </div>
       </footer>
     </main>

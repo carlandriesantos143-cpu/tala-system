@@ -38,6 +38,7 @@ import { useAuth } from "../../context/AuthContext";
 import { demoSandbox } from "../../services/demoSandbox";
 import { getRoleLabel } from "../../utils/permissions";
 import { TalaLogo } from "../../components/TalaLogo";
+import { AccessibleModal } from "../../components/ui/AccessibleModal";
 
 interface AccountData {
   name: string;
@@ -283,7 +284,7 @@ export function SettingsPage() {
     return () => window.removeEventListener(SYNCED_EVENT, onSynced);
   }, []);
 
-  // Manual Sync — strictly isolated in Demo Sandbox Mode (zero live Supabase calls)
+  // Manual Sync: strictly isolated in Demo Sandbox Mode (zero live Supabase calls)
   const handleSync = async () => {
     if (isDemoMode) {
       setSyncing(true);
@@ -509,16 +510,43 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="flex h-full overflow-hidden bg-[#F8FAFC]">
-      {/* Settings sidebar nav */}
-      <div className="w-60 shrink-0 border-r border-[#E2E8F0] bg-white flex flex-col">
+    <div className="flex flex-col xl:flex-row h-full overflow-hidden bg-[#F8FAFC]">
+      {/* Horizontal Section Bar (< 1280px tablet & narrow screens) */}
+      <nav
+        aria-label="Settings sections"
+        className="xl:hidden bg-white border-b border-[#E2E8F0] px-4 py-2 flex items-center gap-2 overflow-x-auto hide-scrollbar shrink-0"
+      >
+        {sideNavItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={isActive ? "true" : undefined}
+              onClick={() => scrollTo(item.id)}
+              className={`min-h-[44px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors duration-150 cursor-pointer shrink-0 ${
+                isActive
+                  ? "bg-[#F0FDFA] text-[#0F766E] border-[#0F766E] font-semibold"
+                  : "bg-white text-[#475569] border-[#E2E8F0] hover:bg-[#F8FAFC]"
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Desktop Settings sidebar nav (>= 1280px) */}
+      <div className="hidden xl:flex w-60 shrink-0 border-r border-[#E2E8F0] bg-white flex-col">
         <div className="p-5 border-b border-[#E2E8F0]">
-          <h3 className="text-[#0F172A] font-semibold text-sm">Settings</h3>
+          <h2 className="text-[#0F172A] font-semibold text-sm">Settings</h2>
           <p className="text-[#64748B] mt-1 text-xs">
             Manage your account and device storage
           </p>
         </div>
-        <nav className="flex-1 p-3 space-y-1">
+        <nav aria-label="Settings sections" className="flex-1 p-3 space-y-1">
           {sideNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -526,16 +554,22 @@ export function SettingsPage() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? "true" : undefined}
                 onClick={() => scrollTo(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium ${
+                className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium ${
                   isActive
                     ? "bg-[#F8FAFC] text-[#0F766E] border border-[#E2E8F0]"
                     : "text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A] border border-transparent"
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{item.label}</span>
-                {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto" />}
+                {isActive && (
+                  <ChevronRight
+                    className="w-3.5 h-3.5 ml-auto"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             );
           })}
@@ -544,7 +578,7 @@ export function SettingsPage() {
 
       {/* Main content */}
       <div className="flex-1 overflow-auto">
-        <div className="max-w-3xl mx-auto px-8 py-6 space-y-6">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
           {/* ── 1. My Account Profile ── */}
           <div id="settings-account">
             <Section>
@@ -561,9 +595,9 @@ export function SettingsPage() {
                         setAccountError(null);
                         setEditingAccount(true);
                       }}
-                      className="flex items-center gap-1.5 px-3.5 py-2 text-[#0F766E] bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#0F766E] rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium"
+                      className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 text-[#0F766E] bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#0F766E] rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium shrink-0"
                     >
-                      <Edit2 className="w-3.5 h-3.5" /> Edit Name
+                      <Edit2 className="w-3.5 h-3.5" aria-hidden="true" /> Edit Name
                     </button>
                   ) : undefined
                 }
@@ -580,7 +614,9 @@ export function SettingsPage() {
                       </label>
                       <input
                         id="settings-display-name"
+                        name="full_name"
                         type="text"
+                        autoComplete="name"
                         value={accountDraft.name}
                         onChange={(e) => {
                           setAccountDraft({
@@ -590,18 +626,18 @@ export function SettingsPage() {
                           if (accountError) setAccountError(null);
                         }}
                         placeholder="Enter your full name"
-                        className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E]"
                       />
                       {accountError && (
-                        <p className="text-xs text-[#DC2626] mt-1.5">
+                        <p role="alert" className="text-xs text-[#B91C1C] mt-1.5">
                           {accountError}
                         </p>
                       )}
                     </div>
                     <div>
-                      <label className="block text-[#64748B] mb-1.5 text-xs font-medium">
+                      <p className="block text-[#64748B] mb-1.5 text-xs font-medium">
                         Email Address
-                      </label>
+                      </p>
                       <div className="px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-[#64748B] text-sm font-mono">
                         {accountDraft.email || "Not set"}{" "}
                         <span className="text-[#64748B] font-sans text-xs ml-1">
@@ -610,9 +646,9 @@ export function SettingsPage() {
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[#64748B] mb-1.5 text-xs font-medium">
+                      <p className="block text-[#64748B] mb-1.5 text-xs font-medium">
                         Role
-                      </label>
+                      </p>
                       <div className="px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-[#64748B] text-sm">
                         {accountDraft.role}{" "}
                         <span className="text-[#64748B] text-xs ml-1">
@@ -627,15 +663,15 @@ export function SettingsPage() {
                           setEditingAccount(false);
                           setAccountError(null);
                         }}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-xs font-medium"
+                        className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-xs font-medium"
                       >
-                        <X className="w-3.5 h-3.5" /> Cancel
+                        <X className="w-3.5 h-3.5" aria-hidden="true" /> Cancel
                       </button>
                       <button
                         type="button"
                         onClick={() => void saveAccount()}
                         disabled={isSavingAccount}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold"
+                        className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold"
                       >
                         {isSavingAccount ? (
                           <>
@@ -696,7 +732,7 @@ export function SettingsPage() {
                         setShowPasswordForm(true);
                         setPwError(null);
                       }}
-                      className="px-3.5 py-2 text-[#0F172A] bg-white border border-[#E2E8F0] hover:border-[#0F766E] rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium"
+                      className="min-h-[44px] px-3.5 py-2 text-[#0F172A] bg-white border border-[#E2E8F0] hover:border-[#0F766E] rounded-lg transition-colors duration-150 cursor-pointer text-xs font-medium shrink-0"
                     >
                       Change Password
                     </button>
@@ -706,14 +742,20 @@ export function SettingsPage() {
                   <div className="px-6 pb-6 space-y-4">
                     {(
                       [
-                        { key: "current" as const, label: "Current Password" },
+                        {
+                          key: "current" as const,
+                          label: "Current Password",
+                          autoComplete: "current-password",
+                        },
                         {
                           key: "newPw" as const,
                           label: "New Password (min. 8 characters)",
+                          autoComplete: "new-password",
                         },
                         {
                           key: "confirm" as const,
                           label: "Confirm New Password",
+                          autoComplete: "new-password",
                         },
                       ] as const
                     ).map((f) => (
@@ -727,14 +769,15 @@ export function SettingsPage() {
                         <div className="relative">
                           <input
                             id={`settings-pw-${f.key}`}
-                            title={f.label}
+                            name={f.key}
+                            autoComplete={f.autoComplete}
                             placeholder={f.label}
                             type={showPw[f.key] ? "text" : "password"}
                             value={pwForm[f.key]}
                             onChange={(e) =>
                               setPwForm({ ...pwForm, [f.key]: e.target.value })
                             }
-                            className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] pr-11"
+                            className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] pr-12"
                           />
                           <button
                             type="button"
@@ -742,14 +785,17 @@ export function SettingsPage() {
                               setShowPw({ ...showPw, [f.key]: !showPw[f.key] })
                             }
                             aria-label={
-                              showPw[f.key] ? "Hide password" : "Show password"
+                              showPw[f.key]
+                                ? `Hide ${f.label}`
+                                : `Show ${f.label}`
                             }
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+                            aria-pressed={showPw[f.key]}
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] rounded-lg cursor-pointer"
                           >
                             {showPw[f.key] ? (
-                              <EyeOff className="w-4 h-4" />
+                              <EyeOff className="w-4 h-4" aria-hidden="true" />
                             ) : (
-                              <Eye className="w-4 h-4" />
+                              <Eye className="w-4 h-4" aria-hidden="true" />
                             )}
                           </button>
                         </div>
@@ -758,14 +804,20 @@ export function SettingsPage() {
                     {pwForm.newPw &&
                       pwForm.confirm &&
                       pwForm.newPw !== pwForm.confirm && (
-                        <p className="text-[#DC2626] text-xs">
+                        <p role="alert" className="text-[#B91C1C] text-xs">
                           Passwords do not match.
                         </p>
                       )}
                     {pwError && (
-                      <div className="flex items-center gap-2 px-3 py-2 bg-[#FEF2F2] border border-[#FECACA] rounded-lg">
-                        <XCircle className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
-                        <p className="text-[#DC2626] text-xs">{pwError}</p>
+                      <div
+                        role="alert"
+                        className="flex items-center gap-2 px-3 py-2 bg-[#FEF2F2] border border-[#FECACA] rounded-lg"
+                      >
+                        <XCircle
+                          className="w-3.5 h-3.5 text-[#DC2626] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <p className="text-[#B91C1C] text-xs">{pwError}</p>
                       </div>
                     )}
                     <div className="flex justify-end gap-3 pt-1">
@@ -776,7 +828,7 @@ export function SettingsPage() {
                           setPwForm({ current: "", newPw: "", confirm: "" });
                           setPwError(null);
                         }}
-                        className="px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-xs font-medium"
+                        className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-xs font-medium"
                       >
                         Cancel
                       </button>
@@ -789,7 +841,7 @@ export function SettingsPage() {
                           pwForm.newPw !== pwForm.confirm ||
                           isSavingPassword
                         }
-                        className="flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold"
+                        className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold"
                       >
                         {isSavingPassword ? (
                           <>
@@ -876,7 +928,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleSync()}
                         disabled={syncing || (!isDemoMode && !isOnline)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold"
+                        className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold shrink-0"
                       >
                         <RefreshCw
                           className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`}
@@ -906,8 +958,8 @@ export function SettingsPage() {
                     )}
                     {syncStatus === "failed" && !syncing && (
                       <div className="flex items-center gap-1.5 mt-2.5 px-3 py-1.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg">
-                        <XCircle className="w-3.5 h-3.5 text-[#DC2626]" />
-                        <span className="text-[#DC2626] text-xs font-medium">
+                        <XCircle className="w-3.5 h-3.5 text-[#B91C1C]" aria-hidden="true" />
+                        <span className="text-[#B91C1C] text-xs font-medium">
                           Sync failed
                         </span>
                       </div>
@@ -951,7 +1003,7 @@ export function SettingsPage() {
                             className={
                               storagePersisted === "granted"
                                 ? "text-[#15803D]"
-                                : "text-[#D97706]"
+                                : "text-[#92400E]"
                             }
                           >
                             {storagePersisted === "granted"
@@ -971,7 +1023,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleRequestPersistence()}
                         disabled={requestingPersist}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F766E] text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                        className="min-h-[44px] px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F766E] text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                       >
                         {requestingPersist ? "Checking..." : "Protect"}
                       </button>
@@ -983,7 +1035,7 @@ export function SettingsPage() {
                 <p className="text-[#475569] font-medium mb-3 text-xs">
                   Local Storage & Outbox Readiness
                 </p>
-                <div className="grid grid-cols-3 md:grid-cols-6 bg-white border border-[#E2E8F0] rounded-xl divide-x divide-y md:divide-y-0 divide-[#E2E8F0]">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 bg-white border border-[#E2E8F0] rounded-xl divide-x divide-y lg:divide-y-0 divide-[#E2E8F0]">
                   {[
                     { label: "Cache Size", value: cacheStats.size, icon: HardDrive },
                     { label: "Articles", value: cacheStats.articles, icon: Database },
@@ -1020,10 +1072,13 @@ export function SettingsPage() {
               />
               <div className="p-6">
                 <div className="p-4 bg-[#F8FAFC] rounded-xl border border-[#E2E8F0]">
-                  <div className="flex items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
                       <div className="bg-[#FFFBEB] border border-[#FDE68A] p-2.5 rounded-lg">
-                        <Trash2 className="w-4 h-4 text-[#D97706]" />
+                        <Trash2
+                          className="w-4 h-4 text-[#B45309]"
+                          aria-hidden="true"
+                        />
                       </div>
                       <div>
                         <p className="text-[#0F172A] font-medium text-sm">
@@ -1038,7 +1093,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setShowClearConfirm(true)}
-                      className="px-4 py-2 text-[#D97706] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] rounded-lg transition-colors cursor-pointer shrink-0 text-xs font-semibold"
+                      className="min-h-[44px] px-4 py-2 text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] rounded-lg transition-colors cursor-pointer shrink-0 text-xs font-semibold"
                     >
                       Clear This Device
                     </button>
@@ -1061,7 +1116,7 @@ export function SettingsPage() {
                   <TalaLogo size="lg" subtitle="Offline Health Guide" />
                 </div>
 
-                <div className="grid grid-cols-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl divide-x divide-[#E2E8F0] mb-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0] mb-5">
                   {[
                     {
                       label: "Environment",
@@ -1091,12 +1146,12 @@ export function SettingsPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between gap-6 mt-4 pt-4 border-t border-[#E2E8F0]">
-                  <p className="text-[#64748B] font-mono text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-4 mt-4 pt-4 border-t border-[#E2E8F0]">
+                  <p className="text-xs font-sans text-[#64748B] leading-relaxed">
                     Independent public health guide · Not affiliated with DOH or
                     any LGU.
                   </p>
-                  <p className="text-[#64748B] font-mono text-[11px]">
+                  <p className="text-xs font-sans text-[#64748B]">
                     Public Health Guidance Only
                   </p>
                 </div>
@@ -1106,55 +1161,42 @@ export function SettingsPage() {
         </div>
       </div>
 
-      {/* Clear Cache Confirmation Modal */}
-      {showClearConfirm && (
-        <div
-          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50 p-4"
-          onClick={() => setShowClearConfirm(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="clear-cache-modal-title"
-            className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-sm p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-3 mb-4">
-              <div className="bg-[#FFFBEB] border border-[#FDE68A] p-2.5 rounded-lg">
-                <AlertTriangle className="w-5 h-5 text-[#D97706]" />
-              </div>
-              <div>
-                <h4
-                  id="clear-cache-modal-title"
-                  className="text-[#0F172A] font-semibold text-sm"
-                >
-                  Clear this device's cache?
-                </h4>
-                <p className="text-[#64748B] mt-0.5 text-xs">
-                  Only affects this device · content will re-download on next
-                  sync
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
-              <button
-                type="button"
-                onClick={() => setShowClearConfirm(false)}
-                className="px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleClear()}
-                className="px-4 py-2 bg-[#D97706] hover:bg-[#B45309] text-white rounded-lg cursor-pointer text-xs font-semibold"
-              >
-                Clear Data
-              </button>
-            </div>
+      {/* Accessible Clear Cache Confirmation Modal */}
+      <AccessibleModal
+        open={showClearConfirm}
+        onClose={() => setShowClearConfirm(false)}
+        title="Clear this device's cache?"
+        description="Only affects this device · content will re-download on next sync."
+        titleId="clear-cache-modal-title"
+        maxWidthClassName="max-w-sm"
+        headerLeading={
+          <div className="bg-[#FFFBEB] border border-[#FDE68A] p-2 rounded-lg shrink-0">
+            <AlertTriangle
+              className="w-5 h-5 text-[#B45309]"
+              aria-hidden="true"
+            />
           </div>
-        </div>
-      )}
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setShowClearConfirm(false)}
+              className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F1F5F9] cursor-pointer text-xs font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleClear()}
+              className="min-h-[44px] px-4 py-2 bg-[#B45309] hover:bg-[#92400E] text-white rounded-lg cursor-pointer text-xs font-semibold"
+            >
+              Clear Data
+            </button>
+          </>
+        }
+      />
     </div>
   );
 }

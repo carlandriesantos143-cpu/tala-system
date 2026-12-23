@@ -1,9 +1,8 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Plus,
   Edit2,
   Trash2,
-  X,
   ChevronDown,
   ChevronRight,
   Layers,
@@ -13,7 +12,6 @@ import {
   ArrowDown,
   CornerDownRight,
   Target,
-  ArrowRight,
   CircleDot,
   HelpCircle,
 } from "lucide-react";
@@ -27,6 +25,7 @@ import type {
   AgeEscalation,
 } from "../types";
 import { urgencyConfig, urgencyLevels } from "../types";
+import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 
 interface Props {
   clusters: SymptomCluster[];
@@ -226,19 +225,6 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
     setDeleteConfirm(null);
   };
 
-  const UrgencyBadge = ({ urgency }: { urgency: Urgency }) => {
-    const cfg = urgencyConfig[urgency];
-    return (
-      <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${cfg.bg} ${cfg.text}`}
-        style={{ fontSize: "0.7rem", fontWeight: 500 }}
-      >
-        <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
-        {urgency}
-      </span>
-    );
-  };
-
   const TargetBadge = ({
     target,
     questions,
@@ -250,23 +236,19 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
       const cfg = urgencyConfig[target.urgency];
       return (
         <div
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${cfg.bg} border ${cfg.border}`}
-          style={{ fontSize: "0.7rem", fontWeight: 500 }}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${cfg.bg} border ${cfg.border} text-xs font-medium`}
         >
-          <Target className={`w-3 h-3 ${cfg.text}`} />
-          <span className={cfg.text}>→ Result: {target.urgency}</span>
+          <Target className={`w-3.5 h-3.5 ${cfg.text}`} aria-hidden="true" />
+          <span className={cfg.text}>Result: {target.urgency}</span>
         </div>
       );
     }
     const targetQ = questions.find((q) => q.id === target.questionId);
     return (
-      <div
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200"
-        style={{ fontSize: "0.7rem", fontWeight: 500 }}
-      >
-        <CornerDownRight className="w-3 h-3 text-blue-600" />
-        <span className="text-blue-700">
-          → Q:{" "}
+      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F0FDFA] border border-[#CCFBF1] text-xs font-medium">
+        <CornerDownRight className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+        <span className="text-[#0F766E]">
+          Q:{" "}
           {targetQ
             ? targetQ.question.length > 30
               ? targetQ.question.slice(0, 30) + "…"
@@ -277,69 +259,62 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
     );
   };
 
-  // Get all questions for the current expanded cluster
-  const currentCluster = clusters.find((c) => c.id === expandedCluster);
-
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3
-            className="text-gray-800 font-semibold"
-            style={{ fontSize: "1.05rem" }}
-          >
-            Symptom Clusters — Decision Tree
+          <h3 className="text-[#0F172A] font-semibold text-base">
+            Symptom Clusters: Decision Tree
           </h3>
-          <p
-            className="text-gray-400 mt-1"
-            style={{ fontSize: "0.8rem" }}
-          >
+          <p className="text-[#64748B] mt-1 text-xs">
             Configure branching logic: each question leads to a result
             or the next question based on Yes/No answers.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* View toggle */}
-          <div className="flex items-center bg-gray-100 rounded-lg p-0.5">
+          <div className="flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-0.5">
             <button
+              type="button"
+              aria-pressed={viewMode === "flow"}
               onClick={() => setViewMode("flow")}
-              className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-md transition-colors cursor-pointer text-xs font-medium ${
                 viewMode === "flow"
-                  ? "bg-white text-emerald-700 shadow-sm"
-                  : "text-gray-500 hover:text-gray-700"
+                  ? "bg-white text-[#0F766E] border border-[#E2E8F0]"
+                  : "text-[#475569] hover:text-[#0F172A]"
               }`}
-              style={{ fontSize: "0.75rem", fontWeight: 500 }}
             >
-              <GitBranch className="w-3.5 h-3.5 inline mr-1" />
+              <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
               Flow
             </button>
             <button
+              type="button"
+              aria-pressed={viewMode === "list"}
               onClick={() => setViewMode("list")}
-              className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-md transition-colors cursor-pointer text-xs font-medium ${
                 viewMode === "list"
-                  ? "bg-white text-emerald-700 shadow-sm"
-                  : "text-gray-500 hover:text-gray-700"
+                  ? "bg-white text-[#0F766E] border border-[#E2E8F0]"
+                  : "text-[#475569] hover:text-[#0F172A]"
               }`}
-              style={{ fontSize: "0.75rem", fontWeight: 500 }}
             >
-              <Layers className="w-3.5 h-3.5 inline mr-1" />
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               List
             </button>
           </div>
           <button
+            type="button"
             onClick={openAddCluster}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer"
-            style={{ fontSize: "0.85rem" }}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
           >
-            <Plus className="w-4 h-4" /> Add Category
+            <Plus className="w-4 h-4" aria-hidden="true" /> Add Category
           </button>
         </div>
       </div>
 
       {clusters.length === 0 && (
-        <div className="bg-white rounded-2xl p-10 text-center shadow-sm border border-gray-100">
-          <FolderOpen className="w-8 h-8 text-gray-300 mx-auto mb-3" />
-          <p className="text-gray-400" style={{ fontSize: "0.85rem" }}>
+        <div className="bg-white rounded-xl p-10 text-center border border-[#E2E8F0]">
+          <FolderOpen className="w-8 h-8 text-[#64748B] mx-auto mb-3" aria-hidden="true" />
+          <p className="text-sm text-[#64748B]">
             No symptom categories yet. Add one to get started.
           </p>
         </div>
@@ -355,54 +330,50 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
               className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden"
             >
               {/* Cluster header */}
-              <div
-                className="flex items-center justify-between px-5 py-4 cursor-pointer hover:bg-gray-50/50 transition-colors"
-                onClick={() =>
-                  setExpandedCluster(isExpanded ? null : cluster.id)
-                }
-              >
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 hover:bg-[#F8FAFC] transition-colors">
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() =>
+                    setExpandedCluster(isExpanded ? null : cluster.id)
+                  }
+                  className="flex items-center gap-3 flex-1 min-w-0 min-h-[44px] text-left cursor-pointer"
+                >
                   {isExpanded ? (
-                    <ChevronDown className="w-4 h-4 text-gray-400" />
+                    <ChevronDown className="w-4 h-4 text-[#475569] shrink-0" aria-hidden="true" />
                   ) : (
-                    <ChevronRight className="w-4 h-4 text-gray-400" />
+                    <ChevronRight className="w-4 h-4 text-[#475569] shrink-0" aria-hidden="true" />
                   )}
                   <Layers
-                    className={`w-4.5 h-4.5 ${
-                      isExpanded ? "text-emerald-600" : "text-gray-400"
+                    className={`w-4 h-4 shrink-0 ${
+                      isExpanded ? "text-[#0F766E]" : "text-[#64748B]"
                     }`}
+                    aria-hidden="true"
                   />
-                  <div>
+                  <div className="min-w-0">
                     <span
-                      className={`block font-medium ${
-                        isExpanded ? "text-emerald-800" : "text-gray-700"
+                      className={`block font-medium text-sm ${
+                        isExpanded ? "text-[#0F766E]" : "text-[#0F172A]"
                       }`}
-                      style={{ fontSize: "0.9rem" }}
                     >
                       {cluster.name}
                     </span>
-                    <span
-                      className="text-gray-400"
-                      style={{ fontSize: "0.72rem" }}
-                    >
+                    <span className="text-xs text-[#64748B] block truncate">
                       {cluster.description} · {cluster.questions.length}{" "}
                       question{cluster.questions.length !== 1 ? "s" : ""}
                     </span>
                   </div>
-                </div>
-                <div
-                  className="flex items-center gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     disabled={ci === 0}
                     title="Move Category Up"
                     aria-label={`Move category ${cluster.name} up`}
                     onClick={() => moveCluster(ci, -1)}
-                    className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   >
-                    <ArrowUp className="w-3.5 h-3.5" />
+                    <ArrowUp className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -410,32 +381,33 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                     title="Move Category Down"
                     aria-label={`Move category ${cluster.name} down`}
                     onClick={() => moveCluster(ci, 1)}
-                    className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   >
-                    <ArrowDown className="w-3.5 h-3.5" />
+                    <ArrowDown className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    title="Edit Cluster"
+                    title="Edit Category"
+                    aria-label={`Edit category ${cluster.name}`}
                     onClick={() => openEditCluster(cluster)}
-                    className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer"
                   >
-                    <Edit2 className="w-3.5 h-3.5" />
+                    <Edit2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                   {deleteConfirm?.kind === "cluster" &&
                   deleteConfirm.id === cluster.id ? (
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => deleteCluster(cluster.id)}
-                        className="px-2.5 py-1 bg-red-500 text-white rounded-lg cursor-pointer"
-                        style={{ fontSize: "0.65rem" }}
+                        className="min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer text-xs font-medium"
                       >
                         Delete
                       </button>
                       <button
+                        type="button"
                         onClick={() => setDeleteConfirm(null)}
-                        className="px-2.5 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer"
-                        style={{ fontSize: "0.65rem" }}
+                        className="min-h-[44px] px-3 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
                       >
                         Cancel
                       </button>
@@ -443,13 +415,14 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                   ) : (
                     <button
                       type="button"
-                      title="Delete Cluster"
+                      title="Delete Category"
+                      aria-label={`Delete category ${cluster.name}`}
                       onClick={() =>
                         setDeleteConfirm({ kind: "cluster", id: cluster.id })
                       }
-                      className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -457,39 +430,30 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
 
               {/* Questions */}
               {isExpanded && (
-                <div className="border-t border-gray-100">
-                  <div className="px-5 pt-4 pb-2 flex items-center justify-between">
+                <div className="border-t border-[#E2E8F0]">
+                  <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span
-                        className="text-gray-500 font-medium"
-                        style={{ fontSize: "0.78rem" }}
-                      >
+                      <span className="text-[#475569] font-medium text-xs">
                         Decision Flow
                       </span>
-                      <span
-                        className="text-gray-300 bg-gray-100 px-2 py-0.5 rounded-md"
-                        style={{ fontSize: "0.65rem" }}
-                      >
+                      <span className="text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] px-2 py-0.5 rounded-md text-xs font-mono">
                         {cluster.questions.length} nodes
                       </span>
                     </div>
                     <button
+                      type="button"
                       onClick={() => openAddQuestion(cluster.id)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer"
-                      style={{ fontSize: "0.75rem" }}
+                      className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 bg-[#F0FDFA] border border-[#CCFBF1] text-[#0F766E] rounded-lg hover:bg-[#CCFBF1]/60 transition-colors cursor-pointer text-xs font-medium"
                     >
-                      <Plus className="w-3 h-3" /> Add Question
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Question
                     </button>
                   </div>
 
                   {cluster.questions.length === 0 && (
                     <div className="px-5 pb-5">
-                      <div className="bg-gray-50 rounded-xl p-6 text-center">
-                        <GitBranch className="w-6 h-6 text-gray-300 mx-auto mb-2" />
-                        <p
-                          className="text-gray-400"
-                          style={{ fontSize: "0.8rem" }}
-                        >
+                      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-6 text-center">
+                        <GitBranch className="w-6 h-6 text-[#64748B] mx-auto mb-2" aria-hidden="true" />
+                        <p className="text-xs text-[#64748B]">
                           No questions yet. Add a question to start building
                           the decision tree.
                         </p>
@@ -499,44 +463,38 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
 
                   {viewMode === "flow" && cluster.questions.length > 0 ? (
                     /* === FLOW VIEW === */
-                    <div className="px-5 pb-5">
+                    <div className="px-4 sm:px-5 pb-5">
                       {/* Start node */}
                       <div className="flex justify-center mb-1">
-                        <div className="bg-emerald-600 text-white px-4 py-2 rounded-xl inline-flex items-center gap-2" style={{ fontSize: "0.78rem", fontWeight: 600 }}>
-                          <CircleDot className="w-3.5 h-3.5" />
-                          START — {cluster.name}
+                        <div className="bg-[#0F766E] text-white px-4 py-2 rounded-lg inline-flex items-center gap-2 text-xs font-semibold">
+                          <CircleDot className="w-3.5 h-3.5" aria-hidden="true" />
+                          START: {cluster.name}
                         </div>
                       </div>
                       <div className="flex justify-center mb-2">
-                        <div className="w-0.5 h-5 bg-emerald-300 rounded-full" />
+                        <div className="w-0.5 h-5 bg-[#99F6E4] rounded-full" aria-hidden="true" />
                       </div>
 
                       {cluster.questions.map((q, qi) => (
                         <div key={q.id}>
                           {/* Question node */}
-                          <div className="relative bg-white rounded-xl border-2 border-emerald-200 shadow-sm overflow-hidden">
+                          <div className="relative bg-white rounded-xl border border-[#0F766E]/40 overflow-hidden">
                             {/* Question header */}
-                            <div className="bg-[#F8FAFC] px-4 py-3 flex items-center justify-between border-b border-[#E2E8F0]">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="bg-[#0F766E] text-white px-2 py-0.5 rounded-md font-mono"
-                                  style={{ fontSize: "0.65rem", fontWeight: 700 }}
-                                >
+                            <div className="bg-[#F8FAFC] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0]">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <span className="bg-[#0F766E] text-white px-2 py-0.5 rounded-md font-mono text-[11px] font-bold shrink-0">
                                   Q{qi + 1}
                                 </span>
                                 {qi === 0 && (
                                   <span
-                                    className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-1.5 py-0.5 rounded text-[10px] font-medium"
+                                    className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0"
                                     title="First visible question starts this category's triage flow"
                                   >
                                     Entry
                                   </span>
                                 )}
-                                <HelpCircle className="w-3.5 h-3.5 text-[#0F766E]" />
-                                <p
-                                  className="text-[#0F172A] font-medium"
-                                  style={{ fontSize: "0.88rem" }}
-                                >
+                                <HelpCircle className="w-3.5 h-3.5 text-[#0F766E] shrink-0" aria-hidden="true" />
+                                <p className="text-[#0F172A] font-medium text-sm">
                                   {q.question}
                                 </p>
                               </div>
@@ -547,9 +505,9 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                   title="Move Question Up"
                                   aria-label={`Move question ${qi + 1} up`}
                                   onClick={() => moveQuestion(cluster.id, qi, -1)}
-                                  className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
-                                  <ArrowUp className="w-3.5 h-3.5" />
+                                  <ArrowUp className="w-4 h-4" aria-hidden="true" />
                                 </button>
                                 <button
                                   type="button"
@@ -557,36 +515,37 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                   title="Move Question Down"
                                   aria-label={`Move question ${qi + 1} down`}
                                   onClick={() => moveQuestion(cluster.id, qi, 1)}
-                                  className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
-                                  <ArrowDown className="w-3.5 h-3.5" />
+                                  <ArrowDown className="w-4 h-4" aria-hidden="true" />
                                 </button>
                                 <button
                                   type="button"
                                   title="Edit Question"
+                                  aria-label={`Edit question ${qi + 1}`}
                                   onClick={() =>
                                     openEditQuestion(cluster.id, q)
                                   }
-                                  className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer"
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer"
                                 >
-                                  <Edit2 className="w-3.5 h-3.5" />
+                                  <Edit2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
                                 {deleteConfirm?.kind === "question" &&
                                 deleteConfirm.id === q.id ? (
-                                  <div className="flex items-center gap-1">
+                                  <div className="flex items-center gap-1.5">
                                     <button
+                                      type="button"
                                       onClick={() =>
                                         deleteQuestion(cluster.id, q.id)
                                       }
-                                      className="px-2 py-0.5 bg-red-500 text-white rounded-lg cursor-pointer"
-                                      style={{ fontSize: "0.6rem" }}
+                                      className="min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer text-xs font-medium"
                                     >
                                       Delete
                                     </button>
                                     <button
+                                      type="button"
                                       onClick={() => setDeleteConfirm(null)}
-                                      className="px-2 py-0.5 bg-gray-200 text-gray-600 rounded-lg cursor-pointer"
-                                      style={{ fontSize: "0.6rem" }}
+                                      className="min-h-[44px] px-3 bg-white border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
                                     >
                                       Cancel
                                     </button>
@@ -595,38 +554,30 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                   <button
                                     type="button"
                                     title="Delete Question"
+                                    aria-label={`Delete question ${qi + 1}`}
                                     onClick={() =>
                                       setDeleteConfirm({
                                         kind: "question",
                                         id: q.id,
                                       })
                                     }
-                                    className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                                   </button>
                                 )}
                               </div>
                             </div>
 
                             {/* Branches */}
-                            <div className="grid grid-cols-2 divide-x divide-gray-100">
+                            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#E2E8F0]">
                               {/* YES branch */}
                               <div className="p-4">
-                                <div className="flex items-center gap-2 mb-2.5">
-                                  <span
-                                    className="bg-emerald-100 text-emerald-700 px-2.5 py-0.5 rounded-md"
-                                    style={{
-                                      fontSize: "0.65rem",
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    ✓ YES
+                                <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                                  <span className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-2.5 py-0.5 rounded-md text-[11px] font-bold">
+                                    YES
                                   </span>
-                                  <span
-                                    className="text-gray-500"
-                                    style={{ fontSize: "0.72rem" }}
-                                  >
+                                  <span className="text-[#475569] text-xs">
                                     {q.yesBranch.label}
                                   </span>
                                 </div>
@@ -636,30 +587,18 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                     questions={cluster.questions}
                                   />
                                 </div>
-                                <p
-                                  className="text-gray-500 leading-relaxed"
-                                  style={{ fontSize: "0.72rem" }}
-                                >
+                                <p className="text-[#475569] leading-relaxed text-xs">
                                   {q.yesBranch.action}
                                 </p>
                               </div>
 
                               {/* NO branch */}
                               <div className="p-4">
-                                <div className="flex items-center gap-2 mb-2.5">
-                                  <span
-                                    className="bg-gray-200 text-gray-600 px-2.5 py-0.5 rounded-md"
-                                    style={{
-                                      fontSize: "0.65rem",
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    ✗ NO
+                                <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                                  <span className="bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] px-2.5 py-0.5 rounded-md text-[11px] font-bold">
+                                    NO
                                   </span>
-                                  <span
-                                    className="text-gray-500"
-                                    style={{ fontSize: "0.72rem" }}
-                                  >
+                                  <span className="text-[#475569] text-xs">
                                     {q.noBranch.label}
                                   </span>
                                 </div>
@@ -669,10 +608,7 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                     questions={cluster.questions}
                                   />
                                 </div>
-                                <p
-                                  className="text-gray-500 leading-relaxed"
-                                  style={{ fontSize: "0.72rem" }}
-                                >
+                                <p className="text-[#475569] leading-relaxed text-xs">
                                   {q.noBranch.action}
                                 </p>
                               </div>
@@ -681,11 +617,11 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
 
                           {/* Connector to next question */}
                           {qi < cluster.questions.length - 1 && (
-                            <div className="flex justify-center my-1">
+                            <div className="flex justify-center my-1" aria-hidden="true">
                               <div className="flex flex-col items-center">
-                                <div className="w-0.5 h-3 bg-gray-300 rounded-full" />
-                                <ArrowDown className="w-4 h-4 text-gray-400" />
-                                <div className="w-0.5 h-3 bg-gray-300 rounded-full" />
+                                <div className="w-0.5 h-3 bg-[#CBD5E1] rounded-full" />
+                                <ArrowDown className="w-4 h-4 text-[#64748B]" />
+                                <div className="w-0.5 h-3 bg-[#CBD5E1] rounded-full" />
                               </div>
                             </div>
                           )}
@@ -693,29 +629,29 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                       ))}
 
                       {/* Flow legend */}
-                      <div className="mt-5 bg-gray-50 rounded-xl p-4">
-                        <p className="text-gray-500 font-medium mb-2.5" style={{ fontSize: "0.75rem" }}>
+                      <div className="mt-5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4">
+                        <p className="text-[#475569] font-medium mb-2.5 text-xs">
                           Flow Legend
                         </p>
                         <div className="flex flex-wrap gap-4">
                           <div className="flex items-center gap-2">
-                            <div className="w-3 h-3 bg-emerald-600 rounded-sm" />
-                            <span className="text-gray-500" style={{ fontSize: "0.7rem" }}>Question Node</span>
+                            <div className="w-3 h-3 bg-[#0F766E] rounded-sm" aria-hidden="true" />
+                            <span className="text-[#475569] text-xs">Question Node</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <Target className="w-3 h-3 text-orange-500" />
-                            <span className="text-gray-500" style={{ fontSize: "0.7rem" }}>Go to Result</span>
+                            <Target className="w-3 h-3 text-[#B45309]" aria-hidden="true" />
+                            <span className="text-[#475569] text-xs">Go to Result</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <CornerDownRight className="w-3 h-3 text-blue-600" />
-                            <span className="text-gray-500" style={{ fontSize: "0.7rem" }}>Go to Next Question</span>
+                            <CornerDownRight className="w-3 h-3 text-[#0F766E]" aria-hidden="true" />
+                            <span className="text-[#475569] text-xs">Go to Next Question</span>
                           </div>
                           {urgencyLevels.map((u) => {
                             const cfg = urgencyConfig[u];
                             return (
                               <div key={u} className="flex items-center gap-1.5">
-                                <span className={`w-2 h-2 rounded-full ${cfg.dot}`} />
-                                <span className="text-gray-500" style={{ fontSize: "0.7rem" }}>{u}</span>
+                                <span className={`w-2 h-2 rounded-full ${cfg.dot}`} aria-hidden="true" />
+                                <span className="text-[#475569] text-xs">{u}</span>
                               </div>
                             );
                           })}
@@ -723,58 +659,40 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                       </div>
                     </div>
                   ) : (
-                    /* === LIST VIEW (original) === */
-                    <div className="px-5 pb-4 space-y-3">
+                    /* === LIST VIEW === */
+                    <div className="px-4 sm:px-5 pb-4 space-y-3">
                       {cluster.questions.map((q, qi) => (
                         <div
                           key={q.id}
-                          className="bg-gray-50 rounded-xl p-4"
+                          className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4"
                         >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex-1">
-                              <div className="flex items-center gap-2 mb-2">
-                                <span
-                                  className="bg-white text-[#475569] border border-[#E2E8F0] px-2 py-0.5 rounded-md font-mono"
-                                  style={{
-                                    fontSize: "0.65rem",
-                                    fontWeight: 600,
-                                  }}
-                                >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2 mb-2">
+                                <span className="bg-white text-[#475569] border border-[#E2E8F0] px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold">
                                   Q{qi + 1}
                                 </span>
                                 {qi === 0 && (
                                   <span
-                                    className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-1.5 py-0.5 rounded text-[10px] font-medium"
+                                    className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-1.5 py-0.5 rounded text-[11px] font-medium"
                                     title="First visible question starts this category's triage flow"
                                   >
                                     Entry
                                   </span>
                                 )}
-                                <p
-                                  className="text-gray-800 font-medium"
-                                  style={{ fontSize: "0.85rem" }}
-                                >
+                                <p className="text-[#0F172A] font-medium text-sm">
                                   {q.question}
                                 </p>
                               </div>
 
-                              <div className="grid grid-cols-2 gap-3 mt-3">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
                                 {/* Yes branch */}
-                                <div className="bg-white rounded-lg p-3 border border-emerald-100">
-                                  <div className="flex items-center gap-1.5 mb-1.5">
-                                    <span
-                                      className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md"
-                                      style={{
-                                        fontSize: "0.6rem",
-                                        fontWeight: 700,
-                                      }}
-                                    >
+                                <div className="bg-white rounded-lg p-3 border border-[#E2E8F0]">
+                                  <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    <span className="bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] px-2 py-0.5 rounded-md text-[11px] font-bold">
                                       YES
                                     </span>
-                                    <span
-                                      className="text-gray-500"
-                                      style={{ fontSize: "0.7rem" }}
-                                    >
+                                    <span className="text-[#475569] text-xs">
                                       {q.yesBranch.label}
                                     </span>
                                   </div>
@@ -784,29 +702,17 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                       questions={cluster.questions}
                                     />
                                   </div>
-                                  <p
-                                    className="text-gray-500 leading-relaxed"
-                                    style={{ fontSize: "0.72rem" }}
-                                  >
+                                  <p className="text-[#475569] leading-relaxed text-xs">
                                     {q.yesBranch.action}
                                   </p>
                                 </div>
                                 {/* No branch */}
-                                <div className="bg-white rounded-lg p-3 border border-gray-200">
-                                  <div className="flex items-center gap-1.5 mb-1.5">
-                                    <span
-                                      className="bg-gray-200 text-gray-600 px-2 py-0.5 rounded-md"
-                                      style={{
-                                        fontSize: "0.6rem",
-                                        fontWeight: 700,
-                                      }}
-                                    >
+                                <div className="bg-white rounded-lg p-3 border border-[#E2E8F0]">
+                                  <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    <span className="bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] px-2 py-0.5 rounded-md text-[11px] font-bold">
                                       NO
                                     </span>
-                                    <span
-                                      className="text-gray-500"
-                                      style={{ fontSize: "0.7rem" }}
-                                    >
+                                    <span className="text-[#475569] text-xs">
                                       {q.noBranch.label}
                                     </span>
                                   </div>
@@ -816,10 +722,7 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                       questions={cluster.questions}
                                     />
                                   </div>
-                                  <p
-                                    className="text-gray-500 leading-relaxed"
-                                    style={{ fontSize: "0.72rem" }}
-                                  >
+                                  <p className="text-[#475569] leading-relaxed text-xs">
                                     {q.noBranch.action}
                                   </p>
                                 </div>
@@ -832,9 +735,9 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                 title="Move Question Up"
                                 aria-label={`Move question ${qi + 1} up`}
                                 onClick={() => moveQuestion(cluster.id, qi, -1)}
-                                className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                               >
-                                <ArrowUp className="w-3.5 h-3.5" />
+                                <ArrowUp className="w-4 h-4" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
@@ -842,36 +745,37 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                 title="Move Question Down"
                                 aria-label={`Move question ${qi + 1} down`}
                                 onClick={() => moveQuestion(cluster.id, qi, 1)}
-                                className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                               >
-                                <ArrowDown className="w-3.5 h-3.5" />
+                                <ArrowDown className="w-4 h-4" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
                                 title="Edit Question"
+                                aria-label={`Edit question ${qi + 1}`}
                                 onClick={() =>
                                   openEditQuestion(cluster.id, q)
                                 }
-                                className="p-1.5 text-[#64748B] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer"
+                                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-white rounded-lg transition-colors cursor-pointer"
                               >
-                                <Edit2 className="w-3.5 h-3.5" />
+                                <Edit2 className="w-4 h-4" aria-hidden="true" />
                               </button>
                               {deleteConfirm?.kind === "question" &&
                               deleteConfirm.id === q.id ? (
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1.5">
                                   <button
+                                    type="button"
                                     onClick={() =>
                                       deleteQuestion(cluster.id, q.id)
                                     }
-                                    className="px-2 py-0.5 bg-red-500 text-white rounded-lg cursor-pointer"
-                                    style={{ fontSize: "0.6rem" }}
+                                    className="min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer text-xs font-medium"
                                   >
                                     Delete
                                   </button>
                                   <button
+                                    type="button"
                                     onClick={() => setDeleteConfirm(null)}
-                                    className="px-2 py-0.5 bg-gray-200 text-gray-600 rounded-lg cursor-pointer"
-                                    style={{ fontSize: "0.6rem" }}
+                                    className="min-h-[44px] px-3 bg-white border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
                                   >
                                     Cancel
                                   </button>
@@ -880,15 +784,16 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
                                 <button
                                   type="button"
                                   title="Delete Question"
+                                  aria-label={`Delete question ${qi + 1}`}
                                   onClick={() =>
                                     setDeleteConfirm({
                                       kind: "question",
                                       id: q.id,
                                     })
                                   }
-                                  className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
                               )}
                             </div>
@@ -904,127 +809,101 @@ export function StepSymptomClusters({ clusters, ageGroups, onChange }: Props) {
         })}
       </div>
 
-      {/* Modal */}
-      {modal && (
-        <div
-          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50"
-          onClick={() => setModal(null)}
-        >
-          <div
-            className={`bg-white rounded-2xl w-full ${
-              modal.kind === "question" ? "max-w-2xl" : "max-w-md"
-            } p-6 shadow-xl max-h-[90vh] overflow-auto`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-5">
-              <h3
-                className="text-gray-800 font-semibold"
-                style={{ fontSize: "0.95rem" }}
+      {/* Category / Question Modal */}
+      <AccessibleModal
+        open={modal !== null}
+        onClose={() => setModal(null)}
+        title={
+          modal?.kind === "cluster"
+            ? modal.editing
+              ? "Edit Category"
+              : "Add Category"
+            : modal?.editing
+              ? "Edit Question & Branching"
+              : "Add Question & Branching"
+        }
+        maxWidthClassName={modal?.kind === "question" ? "max-w-2xl" : "max-w-md"}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModal(null)}
+              className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={modal?.kind === "cluster" ? saveCluster : saveQuestion}
+              className="min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
+            >
+              {modal?.editing ? "Save Changes" : "Add"}
+            </button>
+          </>
+        }
+      >
+        {modal?.kind === "cluster" ? (
+          <div className="space-y-4">
+            <div>
+              <label
+                htmlFor="cluster-name"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
               >
-                {modal.kind === "cluster"
-                  ? modal.editing
-                    ? "Edit Category"
-                    : "Add Category"
-                  : modal.editing
-                  ? "Edit Question & Branching"
-                  : "Add Question & Branching"}
-              </h3>
-              <button
-                type="button"
-                title="Close Modal"
-                onClick={() => setModal(null)}
-                className="p-2 hover:bg-gray-100 rounded-xl cursor-pointer"
-              >
-                <X className="w-5 h-5 text-gray-400" />
-              </button>
-            </div>
-
-            {modal.kind === "cluster" ? (
-              <div className="space-y-4">
-                <div>
-                  <label
-                    className="block text-gray-600 mb-1.5"
-                    style={{ fontSize: "0.8rem" }}
-                  >
-                    Category Name
-                  </label>
-                  <input
-                    type="text"
-                    value={clusterForm.name}
-                    onChange={(e) =>
-                      setClusterForm({ ...clusterForm, name: e.target.value })
-                    }
-                    placeholder="e.g. Fever & Infection"
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
-                    style={{ fontSize: "0.875rem" }}
-                  />
-                </div>
-                <div>
-                  <label
-                    className="block text-gray-600 mb-1.5"
-                    style={{ fontSize: "0.8rem" }}
-                  >
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    value={clusterForm.description}
-                    onChange={(e) =>
-                      setClusterForm({
-                        ...clusterForm,
-                        description: e.target.value,
-                      })
-                    }
-                    placeholder="Brief description"
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
-                    style={{ fontSize: "0.875rem" }}
-                  />
-                </div>
-                <AgeGroupSelector
-                  ageGroups={ageGroups}
-                  selected={clusterForm.ageGroupIds}
-                  onChange={(ids) =>
-                    setClusterForm({ ...clusterForm, ageGroupIds: ids })
-                  }
-                  label="Show this category to age groups"
-                />
-              </div>
-            ) : (
-              <QuestionFormEditor
-                form={questionForm}
-                onChange={setQuestionForm}
-                ageGroups={ageGroups}
-                allQuestions={
-                  clusters.find(
-                    (c) =>
-                      c.id ===
-                      (modal as { kind: "question"; clusterId: number })
-                        .clusterId
-                  )?.questions ?? []
+                Category Name
+              </label>
+              <input
+                id="cluster-name"
+                type="text"
+                value={clusterForm.name}
+                onChange={(e) =>
+                  setClusterForm({ ...clusterForm, name: e.target.value })
                 }
-                editingId={modal.editing?.id}
+                placeholder="e.g. Fever & Infection"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
               />
-            )}
-
-            <div className="flex justify-end gap-3 mt-6">
-              <button
-                onClick={() => setModal(null)}
-                className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
-                style={{ fontSize: "0.85rem" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={modal.kind === "cluster" ? saveCluster : saveQuestion}
-                className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer"
-                style={{ fontSize: "0.85rem" }}
-              >
-                {modal.editing ? "Save Changes" : "Add"}
-              </button>
             </div>
+            <div>
+              <label
+                htmlFor="cluster-description"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Description
+              </label>
+              <input
+                id="cluster-description"
+                type="text"
+                value={clusterForm.description}
+                onChange={(e) =>
+                  setClusterForm({
+                    ...clusterForm,
+                    description: e.target.value,
+                  })
+                }
+                placeholder="Brief description"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
+            </div>
+            <AgeGroupSelector
+              ageGroups={ageGroups}
+              selected={clusterForm.ageGroupIds}
+              onChange={(ids) =>
+                setClusterForm({ ...clusterForm, ageGroupIds: ids })
+              }
+              label="Show this category to age groups"
+            />
           </div>
-        </div>
-      )}
+        ) : modal?.kind === "question" ? (
+          <QuestionFormEditor
+            form={questionForm}
+            onChange={setQuestionForm}
+            ageGroups={ageGroups}
+            allQuestions={
+              clusters.find((c) => c.id === modal.clusterId)?.questions ?? []
+            }
+            editingId={modal.editing?.id}
+          />
+        ) : null}
+      </AccessibleModal>
     </div>
   );
 }
@@ -1055,18 +934,18 @@ function QuestionFormEditor({
     <div className="space-y-5">
       <div>
         <label
-          className="block text-gray-600 mb-1.5"
-          style={{ fontSize: "0.8rem" }}
+          htmlFor="question-prompt"
+          className="block text-xs font-medium text-[#475569] mb-1.5"
         >
           Question
         </label>
         <input
+          id="question-prompt"
           type="text"
           value={form.question}
           onChange={(e) => onChange({ ...form, question: e.target.value })}
           placeholder="e.g. Temperature above 39°C?"
-          className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
-          style={{ fontSize: "0.875rem" }}
+          className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
         />
       </div>
 
@@ -1118,9 +997,10 @@ function BranchEditor({
   onChange: (b: BranchOutcome) => void;
 }) {
   const isYes = branchColor === "emerald";
-  const bgOuter = isYes ? "bg-emerald-50/50" : "bg-gray-50";
-  const borderOuter = isYes ? "border-emerald-100" : "border-gray-200";
-  const labelBg = isYes ? "bg-emerald-200 text-emerald-800" : "bg-gray-300 text-gray-700";
+  const prefix = branchLabel.toLowerCase();
+  const bgOuter = isYes ? "bg-[#F0FDF4]/60" : "bg-[#F8FAFC]";
+  const borderOuter = isYes ? "border-[#BBF7D0]" : "border-[#E2E8F0]";
+  const labelBg = isYes ? "bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]" : "bg-white text-[#475569] border border-[#E2E8F0]";
   const targetType = branch.target?.type ?? "result";
 
   const setTarget = (t: BranchTarget) => {
@@ -1129,69 +1009,64 @@ function BranchEditor({
 
   return (
     <div className={`${bgOuter} rounded-xl p-4 border ${borderOuter}`}>
-      <div className="flex items-center gap-2 mb-4">
-        <span
-          className={`${labelBg} px-2.5 py-0.5 rounded-md`}
-          style={{ fontSize: "0.7rem", fontWeight: 700 }}
-        >
-          {branchLabel === "YES" ? "✓" : "✗"} {branchLabel} BRANCH
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <span className={`${labelBg} px-2.5 py-0.5 rounded-md text-xs font-bold`}>
+          {branchLabel} BRANCH
         </span>
-        <span className="text-gray-400" style={{ fontSize: "0.72rem" }}>
+        <span className="text-[#475569] text-xs">
           When the answer is {branchLabel === "YES" ? "Yes" : "No"}
         </span>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         {/* Label */}
         <div>
           <label
-            className="block text-gray-500 mb-1"
-            style={{ fontSize: "0.75rem" }}
+            htmlFor={`branch-${prefix}-label`}
+            className="block text-xs font-medium text-[#475569] mb-1"
           >
             Branch Label
           </label>
           <input
+            id={`branch-${prefix}-label`}
             type="text"
             value={branch.label}
             onChange={(e) => onChange({ ...branch, label: e.target.value })}
             placeholder={isYes ? "e.g. High Fever" : "e.g. Low-Grade Fever"}
-            className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-            style={{ fontSize: "0.85rem" }}
+            className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
           />
         </div>
 
         {/* Target type selector */}
-        <div>
-          <label
-            className="block text-gray-500 mb-1.5"
-            style={{ fontSize: "0.75rem" }}
-          >
-            Then go to…
-          </label>
-          <div className="grid grid-cols-2 gap-2">
+        <fieldset>
+          <legend className="block text-xs font-medium text-[#475569] mb-1.5">
+            Then go to...
+          </legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
+              aria-pressed={targetType === "result"}
               onClick={() =>
                 setTarget({
                   type: "result",
                   urgency: branch.urgency || "Non-Urgent",
                 })
               }
-              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-lg border-2 transition-all cursor-pointer ${
+              className={`flex items-center gap-2 min-h-[44px] px-3.5 py-2.5 rounded-lg border-2 transition-colors cursor-pointer ${
                 targetType === "result"
-                  ? "border-emerald-400 bg-emerald-50 text-emerald-700"
-                  : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"
+                  ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
+                  : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1]"
               }`}
-              style={{ fontSize: "0.8rem" }}
             >
-              <Target className="w-4 h-4" />
+              <Target className="w-4 h-4 shrink-0" aria-hidden="true" />
               <div className="text-left">
-                <span className="block font-medium" style={{ fontSize: "0.78rem" }}>Go to Result</span>
-                <span className="block opacity-70" style={{ fontSize: "0.65rem" }}>End with urgency level</span>
+                <span className="block font-medium text-xs">Go to Result</span>
+                <span className="block text-[11px] text-[#64748B]">End with urgency level</span>
               </div>
             </button>
             <button
               type="button"
+              aria-pressed={targetType === "question"}
               onClick={() => {
                 const first = otherQuestions[0];
                 setTarget({
@@ -1199,32 +1074,28 @@ function BranchEditor({
                   questionId: first?.id ?? 0,
                 });
               }}
-              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-lg border-2 transition-all cursor-pointer ${
+              className={`flex items-center gap-2 min-h-[44px] px-3.5 py-2.5 rounded-lg border-2 transition-colors cursor-pointer ${
                 targetType === "question"
-                  ? "border-blue-400 bg-blue-50 text-blue-700"
-                  : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"
+                  ? "border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]"
+                  : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1]"
               }`}
-              style={{ fontSize: "0.8rem" }}
             >
-              <CornerDownRight className="w-4 h-4" />
+              <CornerDownRight className="w-4 h-4 shrink-0" aria-hidden="true" />
               <div className="text-left">
-                <span className="block font-medium" style={{ fontSize: "0.78rem" }}>Go to Question</span>
-                <span className="block opacity-70" style={{ fontSize: "0.65rem" }}>Continue to next question</span>
+                <span className="block font-medium text-xs">Go to Question</span>
+                <span className="block text-[11px] text-[#64748B]">Continue to next question</span>
               </div>
             </button>
           </div>
-        </div>
+        </fieldset>
 
         {/* Conditional: Result urgency picker */}
         {targetType === "result" && (
-          <div>
-            <label
-              className="block text-gray-500 mb-1"
-              style={{ fontSize: "0.75rem" }}
-            >
+          <fieldset>
+            <legend className="block text-xs font-medium text-[#475569] mb-1.5">
               Urgency Level
-            </label>
-            <div className="grid grid-cols-4 gap-1.5">
+            </legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {urgencyLevels.map((u) => {
                 const cfg = urgencyConfig[u];
                 const sel =
@@ -1234,44 +1105,43 @@ function BranchEditor({
                   <button
                     key={u}
                     type="button"
+                    aria-pressed={sel}
                     onClick={() =>
                       setTarget({ type: "result", urgency: u })
                     }
-                    className={`py-1.5 rounded-lg border transition-all cursor-pointer ${
+                    className={`min-h-[44px] px-2 py-1.5 rounded-lg border transition-colors cursor-pointer text-xs font-medium ${
                       sel
                         ? `${cfg.bg} ${cfg.border} ${cfg.text}`
-                        : "bg-white border-gray-200 text-gray-400 hover:border-gray-300"
+                        : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]"
                     }`}
-                    style={{ fontSize: "0.68rem", fontWeight: 500 }}
                   >
                     {u}
                   </button>
                 );
               })}
             </div>
-          </div>
+          </fieldset>
         )}
 
         {/* Conditional: Question selector */}
         {targetType === "question" && (
           <div>
             <label
-              className="block text-gray-500 mb-1"
-              style={{ fontSize: "0.75rem" }}
+              htmlFor={`branch-${prefix}-next-question`}
+              className="block text-xs font-medium text-[#475569] mb-1"
             >
               Select Next Question
             </label>
             {otherQuestions.length === 0 ? (
-              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                <p className="text-amber-700" style={{ fontSize: "0.78rem" }}>
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-3">
+                <p className="text-[#92400E] text-xs">
                   No other questions available in this category. Add more
                   questions first, then link them.
                 </p>
               </div>
             ) : (
               <select
-                aria-label="Select Next Question"
-                title="Select Next Question"
+                id={`branch-${prefix}-next-question`}
                 value={
                   branch.target?.type === "question"
                     ? branch.target.questionId
@@ -1283,8 +1153,7 @@ function BranchEditor({
                     questionId: Number(e.target.value),
                   })
                 }
-                className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-gray-700"
-                style={{ fontSize: "0.85rem" }}
+                className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
               >
                 {otherQuestions.map((oq, i) => (
                   <option key={oq.id} value={oq.id}>
@@ -1299,18 +1168,18 @@ function BranchEditor({
         {/* Action / Instruction */}
         <div>
           <label
-            className="block text-gray-500 mb-1"
-            style={{ fontSize: "0.75rem" }}
+            htmlFor={`branch-${prefix}-action`}
+            className="block text-xs font-medium text-[#475569] mb-1"
           >
             Action / Instruction
           </label>
           <textarea
+            id={`branch-${prefix}-action`}
             value={branch.action}
             onChange={(e) => onChange({ ...branch, action: e.target.value })}
             placeholder="What to do..."
             rows={2}
-            className="w-full px-3.5 py-2 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 resize-none"
-            style={{ fontSize: "0.85rem" }}
+            className="w-full px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y"
           />
         </div>
 
@@ -1348,32 +1217,32 @@ function AgeGroupSelector({
   const showsAll = !selected || selected.length === 0;
 
   return (
-    <div>
-      <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>
+    <fieldset>
+      <legend className="block text-xs font-medium text-[#475569] mb-1">
         {label}
-      </label>
-      <p className="text-gray-400 mb-2" style={{ fontSize: "0.7rem" }}>
-        Walang piniling edad = ipapakita sa <strong>lahat</strong> ng edad.
+      </legend>
+      <p className="text-[#64748B] mb-2 text-xs">
+        No age groups selected means this item is shown to <strong>all</strong> age groups.
       </p>
       {enabled.length === 0 ? (
-        <p className="text-amber-600" style={{ fontSize: "0.72rem" }}>
-          Walang naka-enable na age group. Idagdag muna sa Step 2 (Patient Context).
+        <p className="text-[#92400E] text-xs">
+          No enabled age groups. Add one in Step 2 (Patient Context) first.
         </p>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {enabled.map((g) => {
             const sel = (selected ?? []).includes(g.id);
             return (
               <button
                 key={g.id}
                 type="button"
+                aria-pressed={sel}
                 onClick={() => toggle(g.id)}
-                className={`px-3 py-1.5 rounded-lg border transition-all cursor-pointer ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-lg border transition-colors cursor-pointer text-xs font-medium ${
                   sel
-                    ? "bg-emerald-600 text-white border-emerald-600"
-                    : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
+                    ? "bg-[#0F766E] text-white border-[#0F766E]"
+                    : "bg-white text-[#475569] border-[#E2E8F0] hover:border-[#0F766E]"
                 }`}
-                style={{ fontSize: "0.72rem", fontWeight: 500 }}
               >
                 {g.label}
               </button>
@@ -1382,11 +1251,11 @@ function AgeGroupSelector({
         </div>
       )}
       {showsAll && (
-        <p className="text-emerald-600 mt-1.5" style={{ fontSize: "0.68rem" }}>
-          Kasalukuyang ipinapakita sa lahat ng edad.
+        <p className="text-[#0F766E] mt-1.5 text-xs">
+          Currently shown to all age groups.
         </p>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -1409,29 +1278,29 @@ function AgeEscalationEditor({
     onChange(escalations.filter((_, j) => j !== i));
 
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 p-3">
-      <label className="block text-gray-600 mb-1" style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+    <div className="rounded-lg border border-dashed border-[#CBD5E1] p-3">
+      <p className="block text-[#0F172A] mb-1 text-xs font-semibold">
         Age-based escalation (optional)
-      </label>
-      <p className="text-gray-400 mb-2.5" style={{ fontSize: "0.68rem" }}>
-        Itaas ang urgency para sa mga vulnerable na edad (hal. lagnat sa newborn).
-        Ito ay <strong>nagtataas lamang</strong> ng urgency — hindi kailanman
-        nagpapababa.
+      </p>
+      <p className="text-[#64748B] mb-2.5 text-xs">
+        Raise urgency for vulnerable age groups (e.g. fever in newborns).
+        This only <strong>raises</strong> urgency and never lowers it.
       </p>
 
       {escalations.map((esc, i) => (
-        <div key={i} className="bg-white rounded-lg border border-gray-200 p-3 mb-2">
+        <div key={i} className="bg-white rounded-lg border border-[#E2E8F0] p-3 mb-2">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-gray-500" style={{ fontSize: "0.7rem", fontWeight: 600 }}>
+            <span className="text-[#475569] text-xs font-semibold">
               Escalation #{i + 1}
             </span>
             <button
               type="button"
               onClick={() => remove(i)}
-              className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md cursor-pointer"
+              className="min-h-[44px] min-w-[44px] -mr-2 inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg cursor-pointer"
+              aria-label={`Remove escalation ${i + 1}`}
               title="Remove escalation"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
           <AgeGroupSelector
@@ -1441,15 +1310,15 @@ function AgeEscalationEditor({
             label="For these age groups"
           />
           {esc.ageGroupIds.length === 0 && (
-            <p className="text-amber-600 mt-1" style={{ fontSize: "0.68rem" }}>
-              Pumili ng kahit isang edad — kung wala, walang epekto ang escalation na ito.
+            <p className="text-[#92400E] mt-1.5 text-xs">
+              Select at least one age group, otherwise this escalation has no effect.
             </p>
           )}
-          <div className="mt-2.5">
-            <label className="block text-gray-500 mb-1" style={{ fontSize: "0.7rem" }}>
+          <fieldset className="mt-3">
+            <legend className="block text-[#475569] mb-1.5 text-xs font-medium">
               Raise urgency to
-            </label>
-            <div className="grid grid-cols-4 gap-1.5">
+            </legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {urgencyLevels.map((u) => {
                 const cfg = urgencyConfig[u];
                 const sel = esc.urgency === u;
@@ -1457,30 +1326,29 @@ function AgeEscalationEditor({
                   <button
                     key={u}
                     type="button"
+                    aria-pressed={sel}
                     onClick={() => update(i, { urgency: u })}
-                    className={`py-1.5 rounded-lg border transition-all cursor-pointer ${
+                    className={`min-h-[44px] px-2 py-1.5 rounded-lg border transition-colors cursor-pointer text-xs font-medium ${
                       sel
                         ? `${cfg.bg} ${cfg.border} ${cfg.text}`
-                        : "bg-white border-gray-200 text-gray-400 hover:border-gray-300"
+                        : "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]"
                     }`}
-                    style={{ fontSize: "0.68rem", fontWeight: 500 }}
                   >
                     {u}
                   </button>
                 );
               })}
             </div>
-          </div>
+          </fieldset>
         </div>
       ))}
 
       <button
         type="button"
         onClick={add}
-        className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer"
-        style={{ fontSize: "0.72rem" }}
+        className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 bg-[#F0FDFA] border border-[#CCFBF1] text-[#0F766E] rounded-lg hover:bg-[#CCFBF1]/60 transition-colors cursor-pointer text-xs font-medium"
       >
-        <Plus className="w-3 h-3" /> Add age escalation
+        <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add age escalation
       </button>
     </div>
   );

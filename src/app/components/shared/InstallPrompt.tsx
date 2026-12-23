@@ -135,7 +135,7 @@ export function InstallPrompt() {
       <button
         type="button"
         onClick={() => void handleInstallClick()}
-        className="min-h-[44px] px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition-colors duration-150 cursor-pointer shrink-0"
+        className="min-h-[48px] min-w-[48px] px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition-colors duration-150 cursor-pointer shrink-0"
       >
         {lang === "fil" ? "I-install" : "Install"}
       </button>
@@ -144,9 +144,9 @@ export function InstallPrompt() {
         onClick={handleDismiss}
         aria-label={lang === "fil" ? "Isara ang paalala sa pag-install" : "Dismiss install banner"}
         title={lang === "fil" ? "Isara" : "Dismiss"}
-        className="min-w-[44px] min-h-[44px] -mr-1.5 flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#E2E8F0]/50 transition-colors duration-150 cursor-pointer shrink-0"
+        className="min-w-[48px] min-h-[48px] -mr-1.5 flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#E2E8F0]/50 transition-colors duration-150 cursor-pointer shrink-0"
       >
-        <X className="w-4 h-4" />
+        <X className="w-4 h-4" aria-hidden="true" />
       </button>
     </section>
   );

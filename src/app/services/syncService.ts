@@ -271,6 +271,17 @@ export async function fetchAndStore(options?: {
   }
 }
 
+/**
+ * Non-blocking cache refresh triggered after live Admin mutations so the
+ * same-device Resident `/app` Dexie cache stays immediately up to date
+ * without disrupting the Admin confirmation toast.
+ */
+export function refreshResidentCacheInBackground(): void {
+  void fetchAndStore({ forceCheck: true }).catch((err) => {
+    console.warn("[TALA Sync] Background resident cache refresh failed:", err);
+  });
+}
+
 // ── Throttled Auto-Sync Trigger ─────────────────────────────────────────
 let lastEligibleSyncAt = 0;
 export async function syncIfEligible(minIntervalMs = 8000): Promise<void> {

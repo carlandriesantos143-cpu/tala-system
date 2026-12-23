@@ -1,9 +1,23 @@
-import React, { useState, useEffect } from "react";
-import { Plus, Search, Edit2, Trash2, X, Phone, MapPin, Building2, Loader2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  Phone,
+  MapPin,
+  Building2,
+  Loader2,
+  RefreshCw,
+  CheckCircle2,
+  PowerOff,
+} from "lucide-react";
 import { supabase } from "@/app/utils/supabase/client";
 import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
+import { refreshResidentCacheInBackground } from "@/app/services/syncService";
 import { canDeleteContent } from "@/app/utils/permissions";
+import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
 
 interface Contact {
@@ -23,11 +37,11 @@ type ContactForm = Omit<Contact, "id">;
 
 const emptyForm: ContactForm = { name: "", role: "", facility: "", phone: "", location: "", status: "Active", type: "Health Center" };
 
-const typeColors: Record<string, { bg: string; text: string }> = {
-  Hospital: { bg: "bg-blue-50", text: "text-blue-700" },
-  "Health Center": { bg: "bg-emerald-50", text: "text-emerald-700" },
-  Emergency: { bg: "bg-red-50", text: "text-red-700" },
-  Government: { bg: "bg-purple-50", text: "text-purple-700" },
+const typeColors: Record<string, { bg: string; text: string; border: string }> = {
+  Hospital: { bg: "bg-[#F0FDFA]", text: "text-[#0F766E]", border: "border-[#CCFBF1]" },
+  "Health Center": { bg: "bg-[#F0FDF4]", text: "text-[#15803D]", border: "border-[#BBF7D0]" },
+  Emergency: { bg: "bg-[#FEF2F2]", text: "text-[#B91C1C]", border: "border-[#FECACA]" },
+  Government: { bg: "bg-[#F8FAFC]", text: "text-[#334155]", border: "border-[#E2E8F0]" },
 };
 
 export function ContactsPage() {
@@ -35,48 +49,60 @@ export function ContactsPage() {
   const allowDelete = canDeleteContent(role);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("All");
+  const [filterStatus, setFilterStatus] = useState<"All" | "Active" | "Inactive">("All");
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ContactForm>(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     void fetchContacts();
   }, [isDemoMode]);
 
-  const fetchContacts = async () => {
-    setLoading(true);
-    if (isDemoMode) {
-      setContacts(demoSandbox.getContacts());
-      setLoading(false);
-      return;
-    }
+  const fetchContacts = async (options?: { background?: boolean }) => {
+    const isBg = options?.background === true;
+    if (isBg) setRefreshing(true);
+    else setLoading(true);
+    try {
+      if (isDemoMode) {
+        setContacts(demoSandbox.getContacts());
+        return;
+      }
 
-    const { data, error } = await supabase
-      .from('emergency_contacts')
-      .select('*')
-      .order('name', { ascending: true });
-      
-    if (!error && data) {
-      setContacts(data as Contact[]);
-    } else if (error) {
-      console.error("Error loading contacts:", error);
-      toast.error("Failed to load contacts. Check your connection.");
+      const { data, error } = await supabase
+        .from("emergency_contacts")
+        .select("*")
+        .order("name", { ascending: true });
+
+      if (!error && data) {
+        setContacts(data as Contact[]);
+      } else if (error) {
+        console.error("Error loading contacts:", error);
+        toast.error("Failed to load contacts. Check your connection.");
+      }
+    } finally {
+      if (isBg) setRefreshing(false);
+      else setLoading(false);
     }
-    setLoading(false);
   };
 
   const filtered = contacts.filter((c) => {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     const matchSearch =
+      !q ||
       (c.name ?? "").toLowerCase().includes(q) ||
-      (c.facility ?? "").toLowerCase().includes(q);
+      (c.phone ?? "").toLowerCase().includes(q) ||
+      (c.facility ?? "").toLowerCase().includes(q) ||
+      (c.location ?? "").toLowerCase().includes(q);
     const matchType = filterType === "All" || c.type === filterType;
-    return matchSearch && matchType;
+    const matchStatus = filterStatus === "All" || c.status === filterStatus;
+    return matchSearch && matchType && matchStatus;
   });
 
   const openAdd = () => { setForm(emptyForm); setEditingId(null); setShowModal(true); };
@@ -106,7 +132,7 @@ export function ContactsPage() {
           email: user.email,
           role: user.role,
         });
-        await fetchContacts();
+        await fetchContacts({ background: true });
         setShowModal(false);
         toast.success(
           editingId
@@ -141,7 +167,8 @@ export function ContactsPage() {
         }
       }
 
-      await fetchContacts();
+      await fetchContacts({ background: true });
+      refreshResidentCacheInBackground();
       setShowModal(false);
       toast.success(editingId ? "Contact updated." : "Contact added.");
     } catch (error: unknown) {
@@ -150,6 +177,62 @@ export function ContactsPage() {
       toast.error(`Failed to save contact: ${msg}`);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async (contact: Contact) => {
+    if (!user) {
+      toast.error("You must be signed in to update contact status.");
+      return;
+    }
+    if (togglingId) return;
+
+    const nextStatus: Contact["status"] =
+      contact.status === "Active" ? "Inactive" : "Active";
+
+    setTogglingId(contact.id);
+    try {
+      if (isDemoMode) {
+        demoSandbox.toggleContactStatus(contact.id, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        await fetchContacts({ background: true });
+        toast.success(
+          nextStatus === "Active"
+            ? "Contact activated in Demo Sandbox."
+            : "Contact set to Inactive in Demo Sandbox.",
+        );
+        return;
+      }
+
+      const { data: updatedRows, error } = await supabase
+        .from("emergency_contacts")
+        .update({ status: nextStatus })
+        .eq("id", contact.id)
+        .select("id");
+
+      if (error) throw error;
+      if (!updatedRows || updatedRows.length === 0) {
+        throw new Error(
+          "Status update was rejected by database permissions or the contact no longer exists.",
+        );
+      }
+
+      await fetchContacts({ background: true });
+      refreshResidentCacheInBackground();
+      toast.success(
+        nextStatus === "Active"
+          ? "Contact activated."
+          : "Contact set to Inactive.",
+      );
+    } catch (error: unknown) {
+      console.error("Error toggling contact status:", error);
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Failed to update contact status: ${msg}`);
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -169,7 +252,7 @@ export function ContactsPage() {
           email: user.email,
           role: user.role,
         });
-        await fetchContacts();
+        await fetchContacts({ background: true });
         toast.success("Contact deleted from Demo Sandbox.");
         setDeleteConfirm(null);
         return;
@@ -188,7 +271,8 @@ export function ContactsPage() {
         );
       }
 
-      await fetchContacts();
+      await fetchContacts({ background: true });
+      refreshResidentCacheInBackground();
       toast.success("Contact deleted.");
       setDeleteConfirm(null);
     } catch (error: unknown) {
@@ -203,19 +287,19 @@ export function ContactsPage() {
   const activeCount = contacts.filter((c) => c.status === "Active").length;
 
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
       {/* Stats Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         {[
           { label: "Total Contacts", value: contacts.length, icon: Phone, iconColor: "text-[#0F766E]" },
           { label: "Active", value: activeCount, icon: Building2, iconColor: "text-[#15803D]" },
-          { label: "Emergency Lines", value: contacts.filter(c => c.type === "Emergency").length, icon: Phone, iconColor: "text-[#DC2626]" },
-          { label: "Health Facilities", value: contacts.filter(c => c.type === "Hospital" || c.type === "Health Center").length, icon: MapPin, iconColor: "text-[#D97706]" },
+          { label: "Emergency Lines", value: contacts.filter(c => c.type === "Emergency").length, icon: Phone, iconColor: "text-[#B91C1C]" },
+          { label: "Health Facilities", value: contacts.filter(c => c.type === "Hospital" || c.type === "Health Center").length, icon: MapPin, iconColor: "text-[#B45309]" },
         ].map((s) => {
           const Icon = s.icon;
           return (
             <div key={s.label} className="p-4 flex items-center gap-3">
-              <Icon className={`w-5 h-5 shrink-0 ${s.iconColor}`} />
+              <Icon className={`w-5 h-5 shrink-0 ${s.iconColor}`} aria-hidden="true" />
               <div>
                 <p className="text-xs text-[#64748B]">{s.label}</p>
                 <p className="text-xl font-bold font-mono text-[#0F172A]">{s.value}</p>
@@ -226,169 +310,371 @@ export function ContactsPage() {
       </div>
 
       {/* Toolbar */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input type="text" placeholder="Search contacts..." value={search} onChange={(e) => setSearch(e.target.value)}
-              className="pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl w-72 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition-all" style={{ fontSize: "0.875rem" }} />
-          </div>
-          <select id="contacts-filter-type" title="Filter Type" value={filterType} onChange={(e) => setFilterType(e.target.value)}
-            className="px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-gray-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 cursor-pointer" style={{ fontSize: "0.875rem" }}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+          <search className="relative flex-1 sm:flex-none sm:w-72 min-w-[200px]">
+            <label htmlFor="contacts-search" className="sr-only">
+              Search contacts
+            </label>
+            <Search
+              className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="contacts-search"
+              type="search"
+              placeholder="Search name, phone, facility, or location..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] transition-colors"
+            />
+          </search>
+          <label htmlFor="contacts-filter-type" className="sr-only">
+            Filter by contact type
+          </label>
+          <select
+            id="contacts-filter-type"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            className="min-h-[44px] px-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+          >
             <option value="All">All Types</option>
             {types.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
+          <label htmlFor="contacts-filter-status" className="sr-only">
+            Filter by status
+          </label>
+          <select
+            id="contacts-filter-status"
+            value={filterStatus}
+            onChange={(e) =>
+              setFilterStatus(e.target.value as "All" | "Active" | "Inactive")
+            }
+            className="min-h-[44px] px-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
         </div>
-        <button type="button" onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium">
-          <Plus className="w-4 h-4" /> Add Contact
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void fetchContacts({ background: true })}
+            className="inline-flex items-center gap-2 min-h-[44px] px-3.5 py-2 bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] rounded-lg transition-colors cursor-pointer text-xs font-semibold disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium shrink-0"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" /> Add Contact
+          </button>
+        </div>
       </div>
 
       {/* Table */}
       <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-gray-100">
-              {["NAME", "TYPE", "PHONE", "LOCATION", "STATUS", "ACTIONS"].map((h, i) => (
-                <th key={h} className={`${i === 5 ? "text-right" : "text-left"} px-6 py-4 text-gray-500`} style={{ fontSize: "0.75rem", fontWeight: 500 }}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-12 text-center">
-                  <div className="flex justify-center items-center gap-2 text-emerald-600">
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span style={{ fontSize: "0.875rem" }}>Loading contacts...</span>
-                  </div>
-                </td>
+        <div
+          className="overflow-x-auto"
+          role="region"
+          aria-label="Emergency contacts table"
+          tabIndex={0}
+        >
+          <table className="w-full min-w-[700px] border-collapse">
+            <caption className="sr-only">Emergency contacts directory</caption>
+            <thead>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                {["NAME", "TYPE", "PHONE", "LOCATION", "STATUS", "ACTIONS"].map((h, i) => (
+                  <th
+                    key={h}
+                    scope="col"
+                    className={`${i === 5 ? "text-right" : "text-left"} px-6 py-3.5 text-xs font-semibold text-[#475569]`}
+                  >
+                    {h}
+                  </th>
+                ))}
               </tr>
-            ) : filtered.length === 0 ? (
-              <tr><td colSpan={6} className="px-6 py-12 text-center text-gray-400" style={{ fontSize: "0.875rem" }}>No contacts found</td></tr>
-            ) : (
-              filtered.map((contact) => {
-                const tc = typeColors[contact.type] || typeColors["Health Center"];
-                return (
-                  <tr key={contact.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
-                    <td className="px-6 py-4">
-                      <div>
-                        <span className="text-gray-800 block" style={{ fontSize: "0.875rem" }}>{contact.name}</span>
-                        <span className="text-gray-400" style={{ fontSize: "0.75rem" }}>{contact.role}</span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4"><span className={`px-3 py-1 rounded-lg ${tc.bg} ${tc.text}`} style={{ fontSize: "0.75rem" }}>{contact.type}</span></td>
-                    <td className="px-6 py-4 text-gray-600" style={{ fontSize: "0.85rem" }}>{contact.phone}</td>
-                    <td className="px-6 py-4 text-gray-500" style={{ fontSize: "0.8rem" }}>{contact.location}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-3 py-1 rounded-lg ${contact.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`} style={{ fontSize: "0.75rem" }}>{contact.status}</span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-end gap-2">
-                        <button type="button" title="Edit Contact" onClick={() => openEdit(contact)} className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"><Edit2 className="w-4 h-4" /></button>
-                        {allowDelete &&
-                          (deleteConfirm === contact.id ? (
-                            <div className="flex items-center gap-1">
+            </thead>
+            <tbody className="divide-y divide-[#E2E8F0]">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-12 text-center">
+                    <div className="flex justify-center items-center gap-2 text-[#0F766E]">
+                      <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                      <span className="text-sm text-[#475569]">Loading contacts...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-12 text-center text-sm text-[#64748B]">
+                    No contacts found
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((contact) => {
+                  const tc = typeColors[contact.type] || typeColors["Health Center"];
+                  return (
+                    <tr key={contact.id} className="hover:bg-[#F8FAFC] transition-colors">
+                      <td className="px-6 py-3.5">
+                        <div>
+                          <span className="text-sm font-medium text-[#0F172A] block">{contact.name}</span>
+                          <span className="text-xs text-[#64748B]">{contact.role}</span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-3.5">
+                        <span className={`inline-flex px-2.5 py-1 rounded-md text-xs font-medium border ${tc.bg} ${tc.text} ${tc.border}`}>
+                          {contact.type}
+                        </span>
+                      </td>
+                      <td className="px-6 py-3.5 text-sm font-mono text-[#0F172A] whitespace-nowrap">{contact.phone}</td>
+                      <td className="px-6 py-3.5 text-xs text-[#475569]">{contact.location}</td>
+                      <td className="px-6 py-3.5">
+                        <span
+                          className={`inline-flex px-2.5 py-1 rounded-md text-xs font-medium border ${
+                            contact.status === "Active"
+                              ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
+                              : "bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]"
+                          }`}
+                        >
+                          {contact.status}
+                        </span>
+                      </td>
+                      <td className="px-6 py-3.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={togglingId === contact.id}
+                            onClick={() => void handleToggleStatus(contact)}
+                            className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                              contact.status === "Active"
+                                ? "bg-white border-[#E2E8F0] text-[#475569] hover:border-[#B45309] hover:text-[#92400E]"
+                                : "bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]"
+                            }`}
+                          >
+                            {togglingId === contact.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            ) : contact.status === "Active" ? (
+                              <PowerOff className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            {contact.status === "Active" ? "Set Inactive" : "Activate"}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Edit ${contact.name}`}
+                            title="Edit Contact"
+                            onClick={() => openEdit(contact)}
+                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Edit2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                          {allowDelete &&
+                            (deleteConfirm === contact.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={deletingId === contact.id}
+                                  onClick={() => void handleDelete(contact.id)}
+                                  className="inline-flex items-center gap-1 min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer disabled:opacity-60 text-xs font-medium"
+                                >
+                                  {deletingId === contact.id && (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                  )}
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === contact.id}
+                                  onClick={() => setDeleteConfirm(null)}
+                                  className="min-h-[44px] px-3 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] hover:bg-[#F1F5F9] rounded-lg cursor-pointer disabled:opacity-60 text-xs font-medium"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                disabled={deletingId === contact.id}
-                                onClick={() => void handleDelete(contact.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 bg-[#DC2626] text-white rounded-lg cursor-pointer disabled:opacity-60"
-                                style={{ fontSize: "0.7rem" }}
+                                aria-label={`Delete ${contact.name}`}
+                                title="Delete Contact (Super Admin)"
+                                onClick={() => setDeleteConfirm(contact.id)}
+                                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                               >
-                                {deletingId === contact.id && (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                )}
-                                Confirm
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
                               </button>
-                              <button
-                                type="button"
-                                disabled={deletingId === contact.id}
-                                onClick={() => setDeleteConfirm(null)}
-                                className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer disabled:opacity-60"
-                                style={{ fontSize: "0.7rem" }}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button type="button" title="Delete Contact (Super Admin)" onClick={() => setDeleteConfirm(contact.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"><Trash2 className="w-4 h-4" /></button>
-                          ))}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                            ))}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* Modal */}
-      {showModal && (
-        <div
-          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50"
-          onClick={() => !saving && setShowModal(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="bg-white rounded-xl border border-[#E2E8F0] w-full max-w-lg p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="text-gray-800">{editingId ? "Edit Contact" : "Add New Contact"}</h3>
-              <button type="button" title="Close Modal" onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"><X className="w-5 h-5 text-gray-400" /></button>
+      {/* Add / Edit Contact Modal */}
+      <AccessibleModal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        preventClose={saving}
+        title={editingId ? "Edit Contact" : "Add New Contact"}
+        maxWidthClassName="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setShowModal(false)}
+              className="min-h-[44px] px-5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium"
+            >
+              {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              {editingId ? "Save Changes" : "Add Contact"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="contact-name"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Name
+            </label>
+            <input
+              id="contact-name"
+              type="text"
+              autoComplete="organization"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Contact or facility name"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="contact-role"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Role
+              </label>
+              <input
+                id="contact-role"
+                type="text"
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                placeholder="e.g. Primary Care"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
             </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Name</label>
-                <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Contact or facility name" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Role</label>
-                  <input type="text" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} placeholder="e.g. Primary Care" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-                </div>
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Phone</label>
-                  <input type="text" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone number" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-                </div>
-              </div>
-              <div>
-                <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Facility</label>
-                <input type="text" value={form.facility} onChange={(e) => setForm({ ...form, facility: e.target.value })} placeholder="Facility name" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-              </div>
-              <div>
-                <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Location</label>
-                <input type="text" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Address or area" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Type</label>
-                  <select id="contacts-type" title="Type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as Contact["type"] })} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 cursor-pointer" style={{ fontSize: "0.875rem" }}>
-                    {types.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Status</label>
-                  <select id="contacts-status" title="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as "Active" | "Inactive" })} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 cursor-pointer" style={{ fontSize: "0.875rem" }}>
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
+            <div>
+              <label
+                htmlFor="contact-phone"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Phone
+              </label>
+              <input
+                id="contact-phone"
+                type="tel"
+                autoComplete="tel"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                placeholder="Phone number"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
             </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button onClick={() => setShowModal(false)} className="px-5 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer" style={{ fontSize: "0.875rem" }}>Cancel</button>
-              <button type="button" disabled={saving} onClick={handleSave} className="flex items-center gap-2 px-5 py-2.5 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-60 text-sm font-medium">
-                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                {editingId ? "Save Changes" : "Add Contact"}
-              </button>
+          </div>
+          <div>
+            <label
+              htmlFor="contact-facility"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Facility
+            </label>
+            <input
+              id="contact-facility"
+              type="text"
+              value={form.facility}
+              onChange={(e) => setForm({ ...form, facility: e.target.value })}
+              placeholder="Facility name"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="contact-location"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Location
+            </label>
+            <input
+              id="contact-location"
+              type="text"
+              autoComplete="street-address"
+              value={form.location}
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
+              placeholder="Address or area"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="contacts-type"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Type
+              </label>
+              <select
+                id="contacts-type"
+                value={form.type}
+                onChange={(e) => setForm({ ...form, type: e.target.value as Contact["type"] })}
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+              >
+                {types.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="contacts-status"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Status
+              </label>
+              <select
+                id="contacts-status"
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as "Active" | "Inactive" })}
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+              >
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
             </div>
           </div>
         </div>
-      )}
+      </AccessibleModal>
     </div>
   );
 }

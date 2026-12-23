@@ -1,31 +1,30 @@
 import type { SymptomCluster, ClusterQuestion, Urgency } from "./types";
 import { effectiveUrgency, isVisibleForAge } from "./types";
 
-// Ang resulta ng paglalakad sa decision tree ng isang cluster.
+// Result of walking a single symptom cluster's decision tree.
 export interface ClusterWalk {
-  // Mga nasagot nang tanong sa daan (sunod-sunod), kasama ang sagot.
+  // Ordered list of questions already answered along this path.
   path: { question: ClusterQuestion; answer: boolean }[];
-  // Susunod na HINDI PA nasasagot na tanong (o null kung terminal/wala na).
+  // Next unanswered question, or null when terminal / none remaining.
   current: ClusterQuestion | null;
-  // Urgency outcome kung nakarating sa isang "result" na dulo (o null).
+  // Terminal urgency outcome if reached, or null.
   terminal: Urgency | null;
-  started: boolean;  // may kahit isang sagot na sa daan
-  complete: boolean; // nakarating na sa terminal
+  started: boolean;
+  complete: boolean;
 }
 
 /**
- * Nilalakad ang decision tree ng isang cluster batay sa mga sagot ng residente.
+ * Walks a cluster's decision tree using the resident's answers.
  *
- * Semantics (tugma sa admin editor):
- *   - Entry = unang tanong na NAKIKITA sa napiling edad.
- *   - Bawat sagot ay sumusunod sa branch.target:
- *       * "result"   → tapos ang cluster; outcome = effectiveUrgency(branch, edad).
- *       * "question" → dumiretso sa tinukoy na tanong.
- *   - Dangling / loop / naka-hide-para-sa-edad na target → LIGTAS na terminal sa
- *     effective urgency ng branch (walang stuck na estado; nililinaw rin ito ng
- *     validation lint sa admin editor).
+ * Semantics (aligned with the Admin editor):
+ *   - Entry is the first question visible for the selected age group.
+ *   - Each answer follows `branch.target`:
+ *       * "result": ends cluster with `effectiveUrgency(branch, ageId)`.
+ *       * "question": continues to the referenced question.
+ *   - Any dangling, cyclic, or age-hidden target terminates safely at the
+ *     branch's effective urgency (preventing stuck states).
  *
- * Pure function — walang side effects, madaling i-unit-test.
+ * Pure function with no side effects.
  */
 export function walkCluster(
   cluster: SymptomCluster,
@@ -44,7 +43,7 @@ export function walkCluster(
   while (node) {
     const ans = answers[node.id];
     if (ans === undefined) {
-      // Hihinto sa unang hindi pa nasasagot na tanong.
+      // Stop at the first unanswered question.
       return { path, current: node, terminal: null, started: path.length > 0, complete: false };
     }
 
@@ -53,7 +52,7 @@ export function walkCluster(
 
     const branch = ans ? node.yesBranch : node.noBranch;
 
-    // Result target (o anumang hindi "question") → terminal.
+    // Result target (or any non-question target) is terminal.
     if (branch.target?.type !== "question") {
       return {
         path,
@@ -64,7 +63,7 @@ export function walkCluster(
       };
     }
 
-    // Question target: sundan — pero mag-terminate nang ligtas kung dangling/loop/hidden.
+    // Question target: follow link, terminating safely on dangling/loop/hidden targets.
     const next = byId.get(branch.target.questionId);
     if (!next || seen.has(next.id)) {
       return {
@@ -78,6 +77,6 @@ export function walkCluster(
     node = next;
   }
 
-  // Walang tanong na nakikita para sa edad na ito.
+  // No questions visible for this age group.
   return { path, current: null, terminal: null, started: false, complete: false };
 }

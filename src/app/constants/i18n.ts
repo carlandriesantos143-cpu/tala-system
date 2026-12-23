@@ -10,6 +10,9 @@ export interface ResidentTranslations {
     next: string;
     close: string;
     cancel: string;
+    confirm: string;
+    remove: string;
+    undo: string;
     exit: string;
     continueLabel: string;
     refresh: string;
@@ -21,12 +24,29 @@ export interface ResidentTranslations {
     copySummary: string;
     copied: string;
     printPdf: string;
+    skipToContent: string;
+    readGuide: string;
+    readFullAdvisory: string;
+    showLess: string;
+  };
+  sync: {
+    justNow: string;
+    minsAgoSuffix: string;
+    hrsAgoSuffix: string;
+    daysAgoSuffix: string;
+    syncedPrefix: string;
+  };
+  swUpdate: {
+    title: string;
+    body: string;
+    refreshCta: string;
+    dismissAria: string;
   };
   trustBar: {
     syncedReady: string;
     usingBundled: string;
     offlineUsingSaved: string;
-    simulatedUsingDexie: string;
+    simulatedUsingSaved: string;
     simulateOffline: string;
     queuedSuffix: string;
     backOnlineSynced: string;
@@ -69,8 +89,6 @@ export interface ResidentTranslations {
     greetingAfternoon: string;
     greetingEvening: string;
     prompt: string;
-    offlineNoticeTitle: string;
-    offlineNoticeBody: string;
     advisoriesHeading: string;
     communityAdvisoryFallback: string;
     startTriageTitle: string;
@@ -88,6 +106,7 @@ export interface ResidentTranslations {
     headerTitle: string;
     stepPrefix: string;
     stepOf: string;
+    progressAriaLabel: string;
     stepLabels: [string, string, string, string, string];
     exitTitle: string;
     exitBody: string;
@@ -112,6 +131,8 @@ export interface ResidentTranslations {
     noAgeQuestionsBody: string;
     selectCategoryPrompt: string;
     selectCategorySub: string;
+    inProgressLabel: string;
+    completedLabel: string;
     categoryOutcomePrefix: string;
     categoryOutcomeHint: string;
     incompleteReminder: string;
@@ -119,6 +140,12 @@ export interface ResidentTranslations {
     no: string;
     viewEmergencyResult: string;
     getResult: string;
+    safeFallback: {
+      titleSuffix: string;
+      description: string;
+      defaultAction: string;
+      escalationNote: string;
+    };
     careCard: {
       redHeader: string;
       redSub: string;
@@ -134,6 +161,7 @@ export interface ResidentTranslations {
       call911Cta: string;
       openHotlinesCta: string;
       viewStationsCta: string;
+      viewLocalContactsCta: string;
       homeCareDos: [string, string, string];
       homeCareDonts: [string, string, string];
     };
@@ -153,12 +181,15 @@ export interface ResidentTranslations {
       outboxSyncedNote: string;
       copiedToast: string;
       copyFailedToast: string;
+      copyHeader: string;
+      copyDisclaimer: string;
     };
     startNew: string;
     goHome: string;
   };
   guides: {
     headerTitle: string;
+    searchLabel: string;
     searchPlaceholder: string;
     minReadSuffix: string;
     noGuidesTitle: string;
@@ -168,6 +199,7 @@ export interface ResidentTranslations {
   };
   contacts: {
     headerTitle: string;
+    searchLabel: string;
     searchPlaceholder: string;
     noContactsTitle: string;
     tryDifferentSearch: string;
@@ -187,8 +219,12 @@ export interface ResidentTranslations {
       categoryLabel: string;
       saveButton: string;
       deleteAriaPrefix: string;
+      confirmDeletePrompt: string;
+      validationFallback: string;
+      saveError: string;
       savedToast: string;
       deletedToast: string;
+      restoredToast: string;
       labelNames: {
         "Health Center": string;
         Hospital: string;
@@ -203,10 +239,9 @@ export interface ResidentTranslations {
     nationalHotlineSub: string;
     nationalHotlinesHeading: string;
     personalContactsHeading: string;
-    manageLocalContacts: string;
+    manageAllContactsCta: string;
     noPersonalContactsHint: string;
     localDirectoryHeading: string;
-    viewAllContacts: string;
     whileWaitingHeading: string;
     immediateSteps: { step: string; detail: string }[];
     footerNote: string;
@@ -219,11 +254,14 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       appSubtitle: "Offline Health Guide",
       online: "Online",
       offline: "Offline",
-      simOfflineShort: "Sim Offline",
+      simOfflineShort: "Offline Preview",
       back: "Back",
       next: "Next",
       close: "Close",
       cancel: "Cancel",
+      confirm: "Confirm",
+      remove: "Remove",
+      undo: "Undo",
       exit: "Exit",
       continueLabel: "Continue",
       refresh: "Refresh",
@@ -235,26 +273,43 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       copySummary: "Copy Summary",
       copied: "Copied",
       printPdf: "Print / Save PDF",
+      skipToContent: "Skip to main content",
+      readGuide: "Read guide",
+      readFullAdvisory: "Read full advisory",
+      showLess: "Show less",
+    },
+    sync: {
+      justNow: "Updated just now",
+      syncedPrefix: "Updated",
+      minsAgoSuffix: "m ago",
+      hrsAgoSuffix: "h ago",
+      daysAgoSuffix: "d ago",
+    },
+    swUpdate: {
+      title: "Update available",
+      body: "Refresh to load the latest offline guides and fixes.",
+      refreshCta: "Tap to refresh",
+      dismissAria: "Dismiss update notification",
     },
     trustBar: {
-      syncedReady: "Synced · Ready offline",
-      usingBundled: "Bundled guide · Ready offline",
-      offlineUsingSaved: "Offline mode · Using saved guides",
-      simulatedUsingDexie: "Simulated offline · Serving from IndexedDB",
-      simulateOffline: "Simulate Offline",
-      queuedSuffix: "queued",
-      backOnlineSynced: "Back online · Queued triage log synced",
+      syncedReady: "Online · Ready offline",
+      usingBundled: "Saved on device · Ready offline",
+      offlineUsingSaved: "Offline · Using saved guides",
+      simulatedUsingSaved: "Offline preview · Using saved guides",
+      simulateOffline: "Offline Preview",
+      queuedSuffix: "pending sync",
+      backOnlineSynced: "Back online · Saved triage log synced",
       backOnlineReconnected: "Back online · Live connection restored",
-      simEnabledToast: "Simulated Offline ON · Serving saved data from IndexedDB",
+      simEnabledToast: "Offline preview ON · Using guides saved on this device",
     },
     offlineBadge: {
       offlineTitle: "Offline Mode",
       offlineBody:
         "No internet connection. Saved guides, hotlines, and triage remain available.",
-      simulatedTitle: "Simulated Offline · Serving from IndexedDB",
+      simulatedTitle: "Offline Preview · Using Saved Guides",
       simulatedBody:
-        "Simulated offline mode is active. Completed triage logs queue locally until you reconnect.",
-      queuedLabel: "queued for sync",
+        "Offline preview is active. Completed triage logs save on this device until you reconnect.",
+      queuedLabel: "pending sync",
       dismiss: "Dismiss offline notice",
     },
     disclaimer: {
@@ -264,7 +319,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         "Independent public health guide · Not affiliated with DOH or any LGU.",
     },
     landing: {
-      title: "Offline-First Philippine Health Guide",
+      title: "Offline Philippine Health Guide",
       subtitle:
         "Calm symptom triage, disaster health guides, and verified nationwide emergency hotlines built to stay usable during power outages and weak signal.",
       offlineFeatureTitle: "Works offline from first open:",
@@ -277,7 +332,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       staffPortalCta: "Staff Portal",
       footerLine:
         "Independent public health guide · Not affiliated with DOH or any LGU.",
-      simulateOfflineHint: "Test offline IndexedDB reads and outbox queueing",
+      simulateOfflineHint: "Test offline saved guides and automatic sync",
     },
     nav: {
       home: "Home",
@@ -290,9 +345,6 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       greetingAfternoon: "Good afternoon",
       greetingEvening: "Good evening",
       prompt: "How can TALA help you today?",
-      offlineNoticeTitle: "Offline mode active",
-      offlineNoticeBody:
-        "Saved health guides, triage, and emergency hotlines remain available without internet.",
       advisoriesHeading: "Active Health Advisories",
       communityAdvisoryFallback: "Community Advisory",
       startTriageTitle: "Start Health Triage",
@@ -311,15 +363,17 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       headerTitle: "Health Triage",
       stepPrefix: "Step",
       stepOf: "of 5",
+      progressAriaLabel: "Triage progress",
       stepLabels: [
         "Disclaimer",
         "Patient Info",
-        "Red Flags",
+        "Warning Signs",
         "Symptoms",
         "Care Card",
       ],
       exitTitle: "Exit triage?",
-      exitBody: "Your current answers will be cleared and are never linked to your identity.",
+      exitBody:
+        "Your current answers will be cleared and are never linked to your identity.",
       disclaimerHeading: "Before You Start",
       disclaimerBullets: [
         "This tool offers general guidance, not a medical diagnosis.",
@@ -332,30 +386,42 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       patientInfoSub: "Select age group and who is using this guide",
       ageGroupLabel: "Age Group",
       whoUsingLabel: "Who is using this tool?",
-      noAgeGroups: "No age groups configured.",
-      noUserTypes: "No user roles configured.",
+      noAgeGroups: "No age groups available.",
+      noUserTypes: "No user roles available.",
       redFlagsHeading: "Emergency Warning Signs",
       redFlagsSub: "Tap if ANY severe warning sign is present right now",
       emergencyDetectedTitle: "Emergency Sign Selected",
-      emergencyDetectedSub: "selected. Tap below for immediate emergency steps.",
-      noRedFlagsConfigured: "No red flags configured.",
+      emergencyDetectedSub:
+        "selected. Tap below for immediate emergency steps.",
+      noRedFlagsConfigured: "No warning signs available.",
       ifNoneApply: "If none of these apply, tap Next to continue screening.",
       symptomsHeading: "Symptom Check",
       symptomsSub: "Choose a symptom category and answer Yes or No",
-      noAgeQuestionsTitle: "No age-specific questions configured",
+      noAgeQuestionsTitle: "No age-specific questions available",
       noAgeQuestionsBody:
-        "Please consult a health station worker. Tap Get Result for safe next steps.",
+        "Please consult a health station worker. Tap Get Care Card for safe next steps.",
       selectCategoryPrompt: "Select a symptom category above",
       selectCategorySub: "Answer the screening questions to get a care card",
+      inProgressLabel: "In progress",
+      completedLabel: "Done",
       categoryOutcomePrefix: "Category guidance:",
       categoryOutcomeHint:
-        "Tap Get Result below, or select another category if other symptoms apply.",
+        "Tap Get Care Card below, or choose another category if other symptoms apply.",
       incompleteReminder:
         "Finish answering every started symptom category to unlock your care card.",
       yes: "Yes",
       no: "No",
       viewEmergencyResult: "View Emergency Care Steps",
       getResult: "Get Care Card",
+      safeFallback: {
+        titleSuffix: "Visit Community Health Station",
+        description:
+          "This screening did not match a specific protocol branch. For safety, consult a health worker or clinic.",
+        defaultAction:
+          "Visit your local community health station or clinic for proper evaluation.",
+        escalationNote:
+          "If symptoms worsen rapidly or danger signs appear, call 911 immediately.",
+      },
       careCard: {
         redHeader: "Emergency: Seek Immediate Help",
         redSub: "Call emergency services or go to the nearest ER now",
@@ -371,6 +437,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         call911Cta: "Call Emergency Services (911)",
         openHotlinesCta: "View All Emergency Hotlines",
         viewStationsCta: "View Health Station Contacts",
+        viewLocalContactsCta: "View Health Stations & Local Contacts",
         homeCareDos: [
           "Rest and drink clean water or Oral Rehydration Solution (ORS) regularly.",
           "Monitor temperature and breathing every 4 to 6 hours.",
@@ -383,27 +450,33 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         ],
       },
       summary: {
-        title: "Zero-PII Triage Summary",
+        title: "Anonymous Health Summary",
         subtitle: "Show or share with a clinician during handoff",
-        raNotice: "RA 10173 Privacy: Zero name, address, or phone stored",
+        raNotice:
+          "Privacy (RA 10173): No name, address, or phone number is stored.",
         timestampLabel: "Timestamp",
-        tierLabel: "Urgency Tier",
-        ageLabel: "Age Bracket",
+        tierLabel: "Urgency Level",
+        ageLabel: "Age Group",
         userTypeLabel: "Assessed By",
         clustersLabel: "Symptom Categories",
-        redFlagsLabel: "Red Flags Checked",
+        redFlagsLabel: "Warning Signs Checked",
         actionLabel: "Guidance",
         none: "None",
-        outboxQueuedNote: "Saved locally (offline outbox) · Syncs automatically when online",
-        outboxSyncedNote: "Logged anonymously (zero personal identifiers)",
-        copiedToast: "Zero-PII summary copied to clipboard.",
+        outboxQueuedNote:
+          "Saved on this device · Sends anonymously when signal returns",
+        outboxSyncedNote: "Saved anonymously (no personal details recorded)",
+        copiedToast: "Health summary copied to clipboard.",
         copyFailedToast: "Could not copy summary on this device.",
+        copyHeader: "TALA Health Summary (Anonymous · RA 10173)",
+        copyDisclaimer:
+          "Note: General guidance only, not a medical diagnosis. Contains no personal details.",
       },
       startNew: "Start New Assessment",
       goHome: "Back to Home",
     },
     guides: {
       headerTitle: "Health Guides",
+      searchLabel: "Search health guides",
       searchPlaceholder: "Search fever, lagnat, dengue, flood, wound...",
       minReadSuffix: "min read",
       noGuidesTitle: "No matching guides found",
@@ -413,6 +486,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
     },
     contacts: {
       headerTitle: "Hotlines & Contacts",
+      searchLabel: "Search hotlines and contacts",
       searchPlaceholder: "Search hotline, clinic, hospital...",
       noContactsTitle: "No contacts found",
       tryDifferentSearch: "Try another search keyword or category.",
@@ -421,7 +495,8 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       nationwideHeading: "Nationwide Emergency & Health Hotlines",
       localContacts: {
         sectionTitle: "My Local Contacts",
-        privacyNote: "Saved only on this device · Never uploaded to any server.",
+        privacyNote:
+          "Saved only on this device · Never uploaded to any server.",
         addButton: "Add Contact",
         closeForm: "Cancel",
         emptyState:
@@ -432,9 +507,13 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         phonePlaceholder: "e.g. 0917 123 4567 or (02) 8123-4567",
         categoryLabel: "Category",
         saveButton: "Save to This Device",
-        deleteAriaPrefix: "Delete",
+        deleteAriaPrefix: "Remove",
+        confirmDeletePrompt: "Remove contact?",
+        validationFallback: "Please enter a valid name and phone number.",
+        saveError: "Could not save contact on this device.",
         savedToast: "Saved locally on this device.",
         deletedToast: "Removed from local contacts.",
+        restoredToast: "Contact restored.",
         labelNames: {
           "Health Center": "Health Center",
           Hospital: "Hospital",
@@ -443,24 +522,42 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       },
     },
     emergency: {
-      title: "EMERGENCY",
+      title: "Emergency Help",
       subtitle: "Call for immediate help if life is in danger",
       call911Title: "Call 911 Now",
       nationalHotlineSub: "National Emergency Hotline (Police, Fire, Medical)",
       nationalHotlinesHeading: "Nationwide Emergency Hotlines",
       personalContactsHeading: "My Local Contacts",
-      manageLocalContacts: "Add or manage",
+      manageAllContactsCta: "Manage local contacts & full directory",
       noPersonalContactsHint:
         "Save your nearest health center, hospital, or family ICE contact for 1-tap offline dialing.",
       localDirectoryHeading: "Saved Health Facilities",
-      viewAllContacts: "Open full hotlines & local contacts",
       whileWaitingHeading: "While Waiting for Help",
       immediateSteps: [
-        { step: "Stay calm", detail: "Take a slow breath so you can speak clearly to the dispatcher." },
-        { step: "Check scene safety", detail: "Move away from floodwater, downed wires, or immediate hazards." },
-        { step: "Call for help early", detail: "Tap a hotline above or ask a nearby person to dial 911." },
-        { step: "Avoid moving injured patients", detail: "Keep the person still unless there is immediate danger." },
-        { step: "Watch breathing", detail: "Check airway and breathing continuously until responders arrive." },
+        {
+          step: "Stay calm",
+          detail:
+            "Take a slow breath so you can speak clearly to the dispatcher.",
+        },
+        {
+          step: "Check scene safety",
+          detail:
+            "Move away from floodwater, downed wires, or immediate hazards.",
+        },
+        {
+          step: "Call for help early",
+          detail:
+            "Tap a hotline above or ask a nearby person to dial 911.",
+        },
+        {
+          step: "Avoid moving injured patients",
+          detail: "Keep the person still unless there is immediate danger.",
+        },
+        {
+          step: "Watch breathing",
+          detail:
+            "Check airway and breathing continuously until responders arrive.",
+        },
       ],
       footerNote:
         "If the person is unconscious, gasping, bleeding heavily, or having a seizure, call 911 immediately and follow dispatcher instructions.",
@@ -471,11 +568,14 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       appSubtitle: "Gabay sa Kalusugan",
       online: "Online",
       offline: "Offline",
-      simOfflineShort: "Sim Offline",
+      simOfflineShort: "Offline Preview",
       back: "Bumalik",
       next: "Susunod",
       close: "Isara",
       cancel: "Kanselahin",
+      confirm: "Kumpirmahin",
+      remove: "Tanggalin",
+      undo: "Ibalik",
       exit: "Lumabas",
       continueLabel: "Ituloy",
       refresh: "I-refresh",
@@ -487,26 +587,44 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       copySummary: "Kopyahin ang Buod",
       copied: "Nakopya",
       printPdf: "I-print / I-save PDF",
+      skipToContent: "Lumaktaw sa pangunahing nilalaman",
+      readGuide: "Basahin ang gabay",
+      readFullAdvisory: "Basahin ang buong abiso",
+      showLess: "Itago ang detalye",
+    },
+    sync: {
+      justNow: "Kaka-update lang",
+      syncedPrefix: "Na-update",
+      minsAgoSuffix: "m ang nakalipas",
+      hrsAgoSuffix: "h ang nakalipas",
+      daysAgoSuffix: "d ang nakalipas",
+    },
+    swUpdate: {
+      title: "May bagong update",
+      body: "I-refresh upang makuha ang pinakabagong gabay at ayos offline.",
+      refreshCta: "I-refresh",
+      dismissAria: "Isara ang abiso sa update",
     },
     trustBar: {
-      syncedReady: "Naka-sync · Handa offline",
-      usingBundled: "Naka-save na gabay · Handa offline",
-      offlineUsingSaved: "Offline mode · Gamit ang naka-save na gabay",
-      simulatedUsingDexie: "Simulated offline · Mula sa IndexedDB",
-      simulateOffline: "Simulate Offline",
-      queuedSuffix: "nakapila",
-      backOnlineSynced: "Online muli · Na-sync ang nakapilang triage log",
+      syncedReady: "Online · Handa offline",
+      usingBundled: "Naka-save sa device · Handa offline",
+      offlineUsingSaved: "Offline · Gamit ang naka-save na gabay",
+      simulatedUsingSaved: "Offline preview · Gamit ang naka-save na gabay",
+      simulateOffline: "Offline Preview",
+      queuedSuffix: "naghihintay ng signal",
+      backOnlineSynced: "Online muli · Naipadala ang naka-save na buod",
       backOnlineReconnected: "Online muli · Naibalik ang koneksyon",
-      simEnabledToast: "Naka-ON ang Simulated Offline · Gamit ang data sa IndexedDB",
+      simEnabledToast:
+        "Naka-ON ang offline preview · Gamit ang gabay na naka-save sa device",
     },
     offlineBadge: {
       offlineTitle: "Offline Mode",
       offlineBody:
         "Walang internet. Magagamit pa rin ang mga naka-save na gabay, hotline, at triage.",
-      simulatedTitle: "Simulated Offline · Mula sa IndexedDB",
+      simulatedTitle: "Offline Preview · Gamit ang Naka-save na Gabay",
       simulatedBody:
-        "Aktibo ang simulated offline mode. Nakapila nang lokal ang triage logs hanggang bumalik sa online.",
-      queuedLabel: "nakapila para i-sync",
+        "Aktibo ang offline preview. Naka-save muna sa device ang mga buod hanggang bumalik ang signal.",
+      queuedLabel: "naghihintay ng signal",
       dismiss: "Isara ang paalala",
     },
     disclaimer: {
@@ -516,7 +634,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         "Malayang gabay pangkalusugan · Hindi konektado sa DOH o anumang LGU.",
     },
     landing: {
-      title: "Offline-First na Gabay sa Kalusugan",
+      title: "Gabay sa Kalusugan Kahit Walang Internet",
       subtitle:
         "Malinaw na triage ng sintomas, gabay sa sakuna, at mga pambansang emergency hotline na gumagana kahit walang kuryente o mahina ang signal.",
       offlineFeatureTitle: "Gumagana offline mula unang bukas:",
@@ -529,7 +647,8 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       staffPortalCta: "Staff Portal",
       footerLine:
         "Malayang gabay pangkalusugan · Hindi konektado sa DOH o anumang LGU.",
-      simulateOfflineHint: "Subukan ang offline IndexedDB at outbox queue",
+      simulateOfflineHint:
+        "Subukan ang naka-save na gabay offline at awtomatikong pag-sync",
     },
     nav: {
       home: "Home",
@@ -542,9 +661,6 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       greetingAfternoon: "Magandang hapon",
       greetingEvening: "Magandang gabi",
       prompt: "Paano makakatulong ang TALA ngayon?",
-      offlineNoticeTitle: "Aktibo ang offline mode",
-      offlineNoticeBody:
-        "Magagamit pa rin ang mga naka-save na gabay, triage, at emergency hotline nang walang internet.",
       advisoriesHeading: "Mga Aktibong Abiso",
       communityAdvisoryFallback: "Abisong Pangkomunidad",
       startTriageTitle: "Simulan ang Health Triage",
@@ -563,6 +679,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       headerTitle: "Health Triage",
       stepPrefix: "Hakbang",
       stepOf: "sa 5",
+      progressAriaLabel: "Mga hakbang sa triage",
       stepLabels: [
         "Paalala",
         "Impormasyon",
@@ -571,7 +688,8 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         "Gabay",
       ],
       exitTitle: "Lumabas sa triage?",
-      exitBody: "Mabubura ang iyong kasalukuyang sagot at hindi ito iuugnay sa iyong pangalan.",
+      exitBody:
+        "Mabubura ang iyong kasalukuyang sagot at hindi ito iuugnay sa iyong pangalan.",
       disclaimerHeading: "Bago Magsimula",
       disclaimerBullets: [
         "Pangkalahatang gabay lamang ito at hindi medikal na diagnosis.",
@@ -581,17 +699,20 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       disclaimerAgree:
         "Nauunawaan kong gabay lamang ito at hindi medikal na diagnosis",
       patientInfoHeading: "Konteksto ng Pasyente",
-      patientInfoSub: "Piliin ang grupo ng edad at kung sino ang gumagamit ng gabay",
+      patientInfoSub:
+        "Piliin ang grupo ng edad at kung sino ang gumagamit ng gabay",
       ageGroupLabel: "Grupo ng Edad",
       whoUsingLabel: "Sino ang gumagamit nito?",
-      noAgeGroups: "Walang naka-configure na grupo ng edad.",
-      noUserTypes: "Walang naka-configure na uri ng gumagamit.",
+      noAgeGroups: "Walang nakalistang grupo ng edad.",
+      noUserTypes: "Walang nakalistang uri ng gumagamit.",
       redFlagsHeading: "Mga Palatandaan ng Panganib",
-      redFlagsSub: "Pindutin kung MAYROON sa mga malubhang sintomas na ito ngayon",
+      redFlagsSub:
+        "Pindutin kung MAYROON sa mga malubhang sintomas na ito ngayon",
       emergencyDetectedTitle: "May Natukoy na Palatandaan ng Panganib",
       emergencyDetectedSub: "napili. Pindutin sa ibaba para sa agarang hakbang.",
-      noRedFlagsConfigured: "Walang naka-configure na red flags.",
-      ifNoneApply: "Kung wala sa mga ito, pindutin ang Susunod upang magpatuloy.",
+      noRedFlagsConfigured: "Walang nakalistang palatandaan ng panganib.",
+      ifNoneApply:
+        "Kung wala sa mga ito, pindutin ang Susunod upang magpatuloy.",
       symptomsHeading: "Pagsusuri ng Sintomas",
       symptomsSub: "Pumili ng kategorya at sagutin ng Oo o Hindi",
       noAgeQuestionsTitle: "Walang nakatakdang tanong para sa edad na ito",
@@ -599,22 +720,34 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         "Kumonsulta sa health station worker. Pindutin ang Kunin ang Gabay para sa ligtas na hakbang.",
       selectCategoryPrompt: "Pumili ng kategorya ng sintomas sa itaas",
       selectCategorySub: "Sagutin ang mga tanong upang makita ang gabay",
-      categoryOutcomePrefix: "Antas ng kategoryang ito:",
+      inProgressLabel: "Sinisimulan",
+      completedLabel: "Tapos",
+      categoryOutcomePrefix: "Gabay ng kategoryang ito:",
       categoryOutcomeHint:
-        "Pindutin ang Kunin ang Gabay sa ibaba, o pumili ng ibang kategorya kung may iba pang sintomas.",
+        "Pindutin ang Kunin ang Care Card sa ibaba, o pumili ng ibang kategorya kung may iba pang sintomas.",
       incompleteReminder:
         "Tapusin ang lahat ng sinimulang kategorya upang makita ang iyong Care Card.",
       yes: "Oo",
       no: "Hindi",
       viewEmergencyResult: "Tingnan ang Hakbang sa Emerhensya",
       getResult: "Kunin ang Care Card",
+      safeFallback: {
+        titleSuffix: "Magpatingin sa Health Station",
+        description:
+          "Walang eksaktong tugma sa gabay para sa pagsusuring ito. Para sa kaligtasan, kumonsulta sa health worker o klinika.",
+        defaultAction:
+          "Pumunta sa pinakamalapit na health station o klinika para sa wastong pagsusuri.",
+        escalationNote:
+          "Kung mabilis na lumala ang sintomas o may palatandaan ng panganib, tumawag agad sa 911.",
+      },
       careCard: {
         redHeader: "Emerhensya: Humingi Agad ng Tulong",
         redSub: "Tumawag sa 911 o pumunta agad sa pinakamalapit na ER",
         amberHeader: "Magpatingin sa Health Station",
         amberSub: "Inirerekomenda ang pagsusuri ng doktor o nurse",
         greenHeader: "Alaga sa Bahay at Pagsubaybay",
-        greenSub: "Maingat na pag-aalaga sa bahay habang minomonitor ang sintomas",
+        greenSub:
+          "Maingat na pag-aalaga sa bahay habang minomonitor ang sintomas",
         whatToDo: "Mga Inirerekomendang Hakbang",
         doHeading: "Mga Dapat Gawin",
         dontHeading: "Mga Dapat Iwasan",
@@ -623,6 +756,7 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         call911Cta: "Tumawag sa Emergency Services (911)",
         openHotlinesCta: "Tingnan Lahat ng Emergency Hotline",
         viewStationsCta: "Tingnan ang Mga Health Station",
+        viewLocalContactsCta: "Tingnan ang Mga Health Station at Kontak",
         homeCareDos: [
           "Magpahinga at uminom nang madalas ng malinis na tubig o Oral Rehydration Solution (ORS).",
           "Subaybayan ang lagnat at paghinga tuwing 4 hanggang 6 na oras.",
@@ -635,36 +769,45 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         ],
       },
       summary: {
-        title: "Zero-PII na Buod ng Triage",
+        title: "Pribadong Buod ng Pagsusuri",
         subtitle: "Ipakita sa health worker o doktor pagdating sa klinika",
-        raNotice: "RA 10173 Privacy: Walang pangalan, tirahan, o teleponong naka-save",
+        raNotice:
+          "Privacy (RA 10173): Walang pangalan, tirahan, o numerong naka-save.",
         timestampLabel: "Oras at Petsa",
         tierLabel: "Antas ng Pangangailangan",
         ageLabel: "Grupo ng Edad",
         userTypeLabel: "Gumamit ng Gabay",
         clustersLabel: "Mga Kategorya ng Sintomas",
-        redFlagsLabel: "Mga Red Flag na Napili",
+        redFlagsLabel: "Mga Palatandaan ng Panganib",
         actionLabel: "Gabay",
         none: "Wala",
-        outboxQueuedNote: "Naka-save lokal (offline outbox) · Awtomatikong magsi-sync pag online",
-        outboxSyncedNote: "Naitala nang anonymous (walang personal na pagkakakilanlan)",
-        copiedToast: "Nakopya ang Zero-PII na buod.",
+        outboxQueuedNote:
+          "Naka-save sa device na ito · Awtomatikong ipapadala pag may signal",
+        outboxSyncedNote:
+          "Naitala nang pribado (walang personal na detalye)",
+        copiedToast: "Nakopya ang buod ng pagsusuri.",
         copyFailedToast: "Hindi makopya ang buod sa device na ito.",
+        copyHeader: "TALA Buod ng Pagsusuri (Pribado · RA 10173)",
+        copyDisclaimer:
+          "Paalala: Pangkalahatang gabay lamang ito, hindi medikal na diagnosis. Walang personal na detalye.",
       },
       startNew: "Magsimula ng Bagong Triage",
       goHome: "Bumalik sa Home",
     },
     guides: {
       headerTitle: "Mga Gabay Pangkalusugan",
+      searchLabel: "Maghanap ng mga gabay pangkalusugan",
       searchPlaceholder: "Maghanap: lagnat, baha, dengue, sugat, fever...",
       minReadSuffix: "min basahin",
       noGuidesTitle: "Walang tugmang gabay",
       tryDifferentSearch: "Subukan ang ibang salita o piliin ang Lahat.",
-      noGuidesSynced: "Wala pang naka-save na gabay. Mag-online upang mag-refresh.",
+      noGuidesSynced:
+        "Wala pang naka-save na gabay. Mag-online upang mag-refresh.",
       backToGuides: "Bumalik sa Mga Gabay",
     },
     contacts: {
       headerTitle: "Mga Hotline at Kontak",
+      searchLabel: "Maghanap ng mga hotline at kontak",
       searchPlaceholder: "Maghanap ng hotline, klinika, o ospital...",
       noContactsTitle: "Walang nahanap na kontak",
       tryDifferentSearch: "Subukan ang ibang salita o kategorya.",
@@ -685,9 +828,14 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
         phonePlaceholder: "hal. 0917 123 4567 o (02) 8123-4567",
         categoryLabel: "Kategorya",
         saveButton: "I-save sa Device na Ito",
-        deleteAriaPrefix: "Burahin",
+        deleteAriaPrefix: "Tanggalin",
+        confirmDeletePrompt: "Tanggalin ang kontak?",
+        validationFallback:
+          "Maglagay ng wastong pangalan at numero ng telepono.",
+        saveError: "Hindi ma-save ang kontak sa device na ito.",
         savedToast: "Na-save lamang sa device na ito.",
         deletedToast: "Tinanggal sa mga lokal na kontak.",
+        restoredToast: "Naibalik ang kontak.",
         labelNames: {
           "Health Center": "Health Center",
           Hospital: "Ospital",
@@ -696,24 +844,41 @@ export const TRANSLATIONS: Record<Language, ResidentTranslations> = {
       },
     },
     emergency: {
-      title: "EMERHENSYA",
+      title: "Agarang Tulong",
       subtitle: "Tumawag agad kung nasa panganib ang buhay",
       call911Title: "Tumawag sa 911 Ngayon",
-      nationalHotlineSub: "Pambansang Emergency Hotline (Pulis, Bumbero, Medikal)",
+      nationalHotlineSub:
+        "Pambansang Emergency Hotline (Pulis, Bumbero, Medikal)",
       nationalHotlinesHeading: "Mga Pambansang Emergency Hotline",
       personalContactsHeading: "Aking Lokal na Kontak",
-      manageLocalContacts: "Magdagdag o pamahalaan",
+      manageAllContactsCta: "Pamahalaan ang lokal na kontak at direktoryo",
       noPersonalContactsHint:
         "I-save ang pinakamalapit na health center, ospital, o pamilyang kontak para sa mabilisang tawag offline.",
       localDirectoryHeading: "Mga Naka-save na Pasilidad",
-      viewAllContacts: "Buksan lahat ng hotline at lokal na kontak",
       whileWaitingHeading: "Habang Naghihintay ng Tulong",
       immediateSteps: [
-        { step: "Manatiling kalmado", detail: "Huminga nang malalim upang malinaw na makapagbigay ng detalye." },
-        { step: "Tiyakin ang kaligtasan", detail: "Lumayo sa baha, nakalaylay na kawad, o agarang panganib." },
-        { step: "Tumawag agad ng tulong", detail: "Pindutin ang hotline sa itaas o humingi ng tulong sa katabi." },
-        { step: "Huwag basta galawin ang pasyente", detail: "Panatilihing nakahiga maliban kung may agarang panganib." },
-        { step: "Bantayan ang paghinga", detail: "Suriin ang paghinga hanggang dumating ang mga responder." },
+        {
+          step: "Manatiling kalmado",
+          detail:
+            "Huminga nang malalim upang malinaw na makapagbigay ng detalye.",
+        },
+        {
+          step: "Tiyakin ang kaligtasan",
+          detail: "Lumayo sa baha, nakalaylay na kawad, o agarang panganib.",
+        },
+        {
+          step: "Tumawag agad ng tulong",
+          detail:
+            "Pindutin ang hotline sa itaas o humingi ng tulong sa katabi.",
+        },
+        {
+          step: "Huwag basta galawin ang pasyente",
+          detail: "Panatilihing nakahiga maliban kung may agarang panganib.",
+        },
+        {
+          step: "Bantayan ang paghinga",
+          detail: "Suriin ang paghinga hanggang dumating ang mga responder.",
+        },
       ],
       footerNote:
         "Kung walang malay, hirap huminga, malakas ang pagdurugo, o nangingisay, tumawag agad sa 911 at sundin ang tagubilin ng dispatcher.",

@@ -188,3 +188,126 @@ export const FALLBACK_TRIAGE_CONFIG: LocalTriageConfig = {
   data: initialData,
   updated_at: SEED_TIMESTAMP,
 };
+
+const FIL_FALLBACK_ARTICLES: Record<
+  string,
+  { title: string; category: string; content: string }
+> = {
+  "seed-article-flood-safety": {
+    title: "Kaligtasan sa Bagyo at Baha: Pag-iwas sa Leptospirosis",
+    category: "Pag-iwas",
+    content:
+      "Maaaring magdala ang tubig-baha ng bakteryang leptospira at magdulot ng impeksyon sa balat o tiyan.\n\n" +
+      "1. Iwasang lumusong sa baha hangga't maaari, lalo na kung may bukas na sugat o galos.\n" +
+      "2. Kung hindi maiwasang lumusong, magsuot ng bota at hugasan agad ang paa at binti gamit ang malinis na tubig at sabon.\n" +
+      "3. Uminom lamang ng ligtas, pinakuluan, o selyadong tubig. Pakuluan ang inuming tubig nang hindi bababa sa 2 minuto matapos kumulo.\n" +
+      "4. Magpatingin agad sa doktor o health center kung magkalagnat, sumakit ang binti, mamula ang mata, o manilaw ang balat matapos lumusong sa baha.\n\n" +
+      "Sanggunian: Mga pampublikong gabay pangkalusugan ng DOH at NDRRMC.",
+  },
+  "seed-article-fever-dengue": {
+    title: "Lagnat at Mga Babala ng Dengue (Gabay na 5S)",
+    category: "Pag-iwas",
+    content:
+      "Kumakalat ang dengue sa pamamagitan ng lamok na Aedes na nangingitlog sa malinis at nakaimbak na tubig.\n\n" +
+      "Sundin ang 5S laban sa dengue:\n" +
+      "1. Search and destroy: Hanapin at linisin ang mga pinamumugaran ng lamok linggo-linggo.\n" +
+      "2. Self-protection: Magsuot ng mahabang manggas, gumamit ng screen o mosquito repellent.\n" +
+      "3. Seek early consultation: Magpatingin agad kung tuloy-tuloy ang lagnat.\n" +
+      "4. Support community measures: Makiisa sa paglilinis ng paligid sa komunidad.\n" +
+      "5. Sustain hydration: Uminom nang madalas ng malinis na tubig o ORS.\n\n" +
+      "Pumunta agad sa emergency room kung may matinding sakit ng tiyan, paulit-ulit na pagsusuka, pagdurugo ng gilagid o ilong, matinding antok, o hirap sa paghinga. Iwasan ang aspirin o ibuprofen maliban kung inireseta.\n\n" +
+      "Sanggunian: Pampublikong gabay na 5S ng DOH.",
+  },
+  "seed-article-ors": {
+    title: "Oral Rehydration Solution (ORS) Para sa Pagtatae",
+    category: "Pangunang Lunas",
+    content:
+      "Ang kakulangan ng tubig sa katawan (dehydration) ang pangunahing panganib kapag may matubig na pagtatae o pagsusuka.\n\n" +
+      "Paano ihanda: Tunawin ang 1 pakete ng ORS sa 1 litrong malinis na inuming tubig. Ubusin sa loob ng 24 oras. Kung walang pakete sa emerhensya, haluin sa 1 litrong malinis na tubig ang 6 patag na kutsaritang asukal at 1/2 patag na kutsaritang asin.\n\n" +
+      "Paano ipainom: Magbigay ng paunti-unting higop tuwing 1 hanggang 2 minuto gamit ang tasa at kutsara pagkatapos ng bawat pagdumi. Ipagpatuloy ang pagpapasuso sa sanggol.\n\n" +
+      "Magpatingin agad sa klinika o ospital kung hindi makainom, sumusuka nang paulit-ulit, lubog ang mata, may dugo sa dumi, o labis na nanlalata.\n\n" +
+      "Sanggunian: Gabay sa Oral Rehydration ng WHO at DOH.",
+  },
+  "seed-article-bleeding-wounds": {
+    title: "Pangunang Lunas: Pagpigil sa Pagdurugo at Paglinis ng Sugat",
+    category: "Pangunang Lunas",
+    content:
+      "Ang malakas na pagdurugo ay nangangailangan ng agarang pagdiin at pagdala sa ospital.\n\n" +
+      "1. Diinan nang matatag at tuloy-tuloy ang sugat gamit ang malinis na tela o sterile gauze.\n" +
+      "2. Huwag tanggalin ang unang tela upang silipin; patungan na lamang ng bagong malinis na tela kung tumagos ang dugo.\n" +
+      "3. Huwag hugutin ang anumang bagay na nakabaon sa sugat; lagyan ng sapin sa paligid nito.\n" +
+      "4. Para sa mababaw na gasgas, maghugas muna ng kamay, banlawan ng malinis na dumadaloy na tubig, at takpan ng malinis na benda.\n\n" +
+      "Tumawag sa 911 o pumunta sa ospital kung hindi tumitigil ang pagdurugo, malalim ang sugat, kagat ng hayop, o may senyales ng impeksyon (pamumula, nana, o lagnat).\n\n" +
+      "Sanggunian: Philippine Red Cross at WHO Basic First Aid.",
+  },
+};
+
+const FIL_FALLBACK_ALERTS: Record<
+  string,
+  { title: string; description: string; area: string }
+> = {
+  "seed-alert-rainy-advisory": {
+    title: "Paghahanda sa Tag-ulan at Kaligtasan sa Baha",
+    description:
+      "Iwasang lumusong sa tubig-baha upang makaiwas sa leptospirosis, pakuluan ang inuming tubig kung nawalan ng suplay, at panatilihing naka-save offline ang mga emergency hotline.",
+    area: "Buong Bansa",
+  },
+};
+
+const BASELINE_ARTICLES_BY_ID = new Map(
+  FALLBACK_ARTICLES.map((a) => [a.id, a]),
+);
+const BASELINE_ALERTS_BY_ID = new Map(FALLBACK_ALERTS.map((a) => [a.id, a]));
+
+/**
+ * Localizes Day-0 bundled fallback articles when `lang === "fil"` and the
+ * stored record still matches the bundled English baseline.
+ */
+export function localizeFallbackArticle(
+  article: LocalArticle,
+  lang: "en" | "fil",
+): LocalArticle {
+  if (lang !== "fil") return article;
+  const baseline = BASELINE_ARTICLES_BY_ID.get(article.id);
+  const fil = FIL_FALLBACK_ARTICLES[article.id];
+  if (!baseline || !fil) return article;
+  return {
+    ...article,
+    title:
+      article.title.trim() === baseline.title.trim() ? fil.title : article.title,
+    category:
+      article.category.trim() === baseline.category.trim()
+        ? fil.category
+        : article.category,
+    content:
+      article.content.trim() === baseline.content.trim()
+        ? fil.content
+        : article.content,
+  };
+}
+
+/**
+ * Localizes Day-0 bundled fallback advisories when `lang === "fil"` and the
+ * stored record still matches the bundled English baseline.
+ */
+export function localizeFallbackAlert(
+  alert: LocalAlert,
+  lang: "en" | "fil",
+): LocalAlert {
+  if (lang !== "fil") return alert;
+  const baseline = BASELINE_ALERTS_BY_ID.get(alert.id);
+  const fil = FIL_FALLBACK_ALERTS[alert.id];
+  if (!baseline || !fil) return alert;
+  return {
+    ...alert,
+    title: alert.title.trim() === baseline.title.trim() ? fil.title : alert.title,
+    description:
+      alert.description.trim() === baseline.description.trim()
+        ? fil.description
+        : alert.description,
+    area:
+      (alert.area ?? "").trim() === (baseline.area ?? "").trim()
+        ? fil.area
+        : alert.area,
+  };
+}

@@ -1,6 +1,7 @@
-import React, { useState } from "react";
-import { Plus, Edit2, Trash2, X, AlertCircle, AlertTriangle, ShieldAlert, ArrowUp, ArrowDown } from "lucide-react";
+import { useState } from "react";
+import { Plus, Edit2, Trash2, AlertCircle, AlertTriangle, ShieldAlert, ArrowUp, ArrowDown } from "lucide-react";
 import type { RedFlag } from "../types";
+import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 
 interface Props {
   redFlags: RedFlag[];
@@ -8,8 +9,8 @@ interface Props {
 }
 
 const severityConfig = {
-  Critical: { bg: "bg-red-50", text: "text-red-700", dot: "bg-red-500", icon: AlertCircle },
-  High: { bg: "bg-orange-50", text: "text-orange-700", dot: "bg-orange-500", icon: AlertTriangle },
+  Critical: { bg: "bg-[#FEF2F2]", text: "text-[#B91C1C]", border: "border-[#FECACA]", dot: "bg-[#DC2626]", icon: AlertCircle },
+  High: { bg: "bg-[#FFFBEB]", text: "text-[#92400E]", border: "border-[#FDE68A]", dot: "bg-[#B45309]", icon: AlertTriangle },
 };
 
 const emptyForm = { symptom: "", severity: "Critical" as "Critical" | "High", instruction: "" };
@@ -48,30 +49,34 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-gray-800 font-semibold" style={{ fontSize: "1.05rem" }}>Red Flag Checklist</h3>
-          <p className="text-gray-400 mt-1" style={{ fontSize: "0.8rem" }}>
+          <h3 className="text-[#0F172A] font-semibold text-base">Red Flag Checklist</h3>
+          <p className="text-[#64748B] mt-1 text-xs">
             Emergency symptoms that bypass normal triage and trigger immediate action. These are checked first.
           </p>
         </div>
-        <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer" style={{ fontSize: "0.85rem" }}>
-          <Plus className="w-4 h-4" /> Add Red Flag
+        <button
+          type="button"
+          onClick={openAdd}
+          className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium shrink-0"
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" /> Add Red Flag
         </button>
       </div>
 
       {/* Summary chips */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-red-50 rounded-lg">
-          <div className="w-2 h-2 rounded-full bg-red-500" />
-          <span className="text-red-700" style={{ fontSize: "0.75rem" }}>Critical: <strong>{criticalCount}</strong></span>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg">
+          <div className="w-2 h-2 rounded-full bg-[#DC2626]" aria-hidden="true" />
+          <span className="text-[#B91C1C] text-xs">Critical: <strong>{criticalCount}</strong></span>
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-orange-50 rounded-lg">
-          <div className="w-2 h-2 rounded-full bg-orange-500" />
-          <span className="text-orange-700" style={{ fontSize: "0.75rem" }}>High: <strong>{highCount}</strong></span>
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg">
+          <div className="w-2 h-2 rounded-full bg-[#B45309]" aria-hidden="true" />
+          <span className="text-[#92400E] text-xs">High: <strong>{highCount}</strong></span>
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-100 rounded-lg">
-          <span className="text-gray-500" style={{ fontSize: "0.75rem" }}>Total: <strong>{redFlags.length}</strong></span>
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-white border border-[#E2E8F0] rounded-lg">
+          <span className="text-[#475569] text-xs">Total: <strong className="font-mono text-[#0F172A]">{redFlags.length}</strong></span>
         </div>
       </div>
 
@@ -81,24 +86,28 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
           const config = severityConfig[flag.severity];
           const SevIcon = config.icon;
           return (
-            <div key={flag.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-shadow">
+            <div key={flag.id} className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
               <div className="flex">
-                <div className={`w-1.5 ${config.dot} shrink-0`} />
-                <div className="flex-1 p-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3 flex-1">
+                <div className={`w-1.5 ${config.dot} shrink-0`} aria-hidden="true" />
+                <div className="flex-1 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 flex-1 min-w-0">
                       <div className={`${config.bg} p-2 rounded-lg shrink-0 mt-0.5`}>
-                        <SevIcon className={`w-4 h-4 ${config.text}`} />
+                        <SevIcon className={`w-4 h-4 ${config.text}`} aria-hidden="true" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md" style={{ fontSize: "0.65rem", fontWeight: 600 }}>#{idx + 1}</span>
-                          <span className={`px-2.5 py-0.5 rounded-lg ${config.bg} ${config.text}`} style={{ fontSize: "0.7rem", fontWeight: 500 }}>{flag.severity}</span>
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold">
+                            #{idx + 1}
+                          </span>
+                          <span className={`px-2.5 py-0.5 rounded-md border ${config.bg} ${config.border} ${config.text} text-xs font-medium`}>
+                            {flag.severity}
+                          </span>
                         </div>
-                        <p className="text-gray-800 font-medium mt-1.5" style={{ fontSize: "0.875rem" }}>{flag.symptom}</p>
-                        <div className="mt-2.5 bg-gray-50 rounded-lg p-3">
-                          <p className="text-gray-400 uppercase tracking-wide mb-1" style={{ fontSize: "0.6rem", fontWeight: 600 }}>Instruction</p>
-                          <p className="text-gray-600 leading-relaxed" style={{ fontSize: "0.8rem" }}>{flag.instruction}</p>
+                        <p className="text-[#0F172A] font-medium mt-1.5 text-sm">{flag.symptom}</p>
+                        <div className="mt-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3">
+                          <p className="text-[#64748B] text-[11px] font-semibold mb-1">Instruction</p>
+                          <p className="text-[#475569] leading-relaxed text-xs">{flag.instruction}</p>
                         </div>
                       </div>
                     </div>
@@ -107,45 +116,57 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
                         type="button"
                         disabled={idx === 0}
                         onClick={() => moveRedFlag(idx, -1)}
-                        className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                         aria-label={`Move red flag ${flag.symptom} up`}
                         title="Move up"
                       >
-                        <ArrowUp className="w-4 h-4" />
+                        <ArrowUp className="w-4 h-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         disabled={idx === redFlags.length - 1}
                         onClick={() => moveRedFlag(idx, 1)}
-                        className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                         aria-label={`Move red flag ${flag.symptom} down`}
                         title="Move down"
                       >
-                        <ArrowDown className="w-4 h-4" />
+                        <ArrowDown className="w-4 h-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         onClick={() => openEdit(flag)}
-                        className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer"
                         aria-label={`Edit red flag ${flag.symptom}`}
                         title={`Edit red flag ${flag.symptom}`}
                       >
-                        <Edit2 className="w-4 h-4" />
+                        <Edit2 className="w-4 h-4" aria-hidden="true" />
                       </button>
                       {deleteConfirm === flag.id ? (
-                        <div className="flex items-center gap-1">
-                          <button onClick={() => handleDelete(flag.id)} className="px-2.5 py-1 bg-red-500 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.65rem" }}>Delete</button>
-                          <button onClick={() => setDeleteConfirm(null)} className="px-2.5 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.65rem" }}>Cancel</button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(flag.id)}
+                            className="min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer text-xs font-medium"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirm(null)}
+                            className="min-h-[44px] px-3 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
+                          >
+                            Cancel
+                          </button>
                         </div>
                       ) : (
                         <button
                           type="button"
                           onClick={() => setDeleteConfirm(flag.id)}
-                          className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                           aria-label={`Delete red flag ${flag.symptom}`}
                           title={`Delete red flag ${flag.symptom}`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -156,62 +177,103 @@ export function StepRedFlags({ redFlags, onChange }: Props) {
           );
         })}
         {redFlags.length === 0 && (
-          <div className="bg-white rounded-2xl p-10 text-center shadow-sm border border-gray-100">
-            <ShieldAlert className="w-8 h-8 text-gray-300 mx-auto mb-3" />
-            <p className="text-gray-400" style={{ fontSize: "0.85rem" }}>No red flags defined yet</p>
+          <div className="bg-white rounded-xl p-10 text-center border border-[#E2E8F0]">
+            <ShieldAlert className="w-8 h-8 text-[#64748B] mx-auto mb-3" aria-hidden="true" />
+            <p className="text-sm text-[#64748B]">No red flags defined yet</p>
           </div>
         )}
       </div>
 
-      {/* Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-gray-800 font-semibold" style={{ fontSize: "0.95rem" }}>{editingId ? "Edit Red Flag" : "Add Red Flag"}</h3>
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="p-2 hover:bg-gray-100 rounded-xl cursor-pointer"
-                aria-label="Close modal"
-                title="Close modal"
-              >
-                <X className="w-5 h-5 text-gray-400" />
-              </button>
+      {/* Add / Edit Red Flag Modal */}
+      <AccessibleModal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingId ? "Edit Red Flag" : "Add Red Flag"}
+        maxWidthClassName="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
+            >
+              {editingId ? "Save Changes" : "Add Red Flag"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="red-flag-symptom"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Emergency Symptom
+            </label>
+            <input
+              id="red-flag-symptom"
+              type="text"
+              value={form.symptom}
+              onChange={(e) => setForm({ ...form, symptom: e.target.value })}
+              placeholder="e.g. Unconscious or unresponsive"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+          <fieldset>
+            <legend className="block text-xs font-medium text-[#475569] mb-1.5">
+              Severity
+            </legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(["Critical", "High"] as const).map((s) => {
+                const c = severityConfig[s];
+                const sel = form.severity === s;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={sel}
+                    onClick={() => setForm({ ...form, severity: s })}
+                    className={`flex items-center justify-center gap-2 min-h-[44px] p-3 rounded-lg border-2 transition-colors cursor-pointer ${
+                      sel
+                        ? `${c.bg} border-current ${c.text}`
+                        : "bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]"
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${sel ? c.dot : "bg-[#94A3B8]"}`}
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-medium">{s}</span>
+                  </button>
+                );
+              })}
             </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Emergency Symptom</label>
-                <input type="text" value={form.symptom} onChange={(e) => setForm({ ...form, symptom: e.target.value })} placeholder="e.g. Unconscious or unresponsive" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-              </div>
-              <div>
-                <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Severity</label>
-                <div className="grid grid-cols-2 gap-3">
-                  {(["Critical", "High"] as const).map((s) => {
-                    const c = severityConfig[s];
-                    const sel = form.severity === s;
-                    return (
-                      <button key={s} type="button" onClick={() => setForm({ ...form, severity: s })}
-                        className={`flex items-center justify-center gap-2 p-3 rounded-xl border-2 transition-all cursor-pointer ${sel ? `${c.bg} border-current ${c.text}` : "bg-gray-50 border-gray-200 text-gray-400 hover:border-gray-300"}`}>
-                        <div className={`w-2.5 h-2.5 rounded-full ${sel ? c.dot : "bg-gray-300"}`} />
-                        <span style={{ fontSize: "0.8rem", fontWeight: 500 }}>{s}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div>
-                <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Instruction for BHW</label>
-                <textarea value={form.instruction} onChange={(e) => setForm({ ...form, instruction: e.target.value })} placeholder="What should the BHW do immediately?" rows={3} className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 resize-none" style={{ fontSize: "0.875rem" }} />
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer" style={{ fontSize: "0.85rem" }}>Cancel</button>
-              <button onClick={handleSave} className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer" style={{ fontSize: "0.85rem" }}>{editingId ? "Save Changes" : "Add Red Flag"}</button>
-            </div>
+          </fieldset>
+          <div>
+            <label
+              htmlFor="red-flag-instruction"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Immediate Action Instruction
+            </label>
+            <textarea
+              id="red-flag-instruction"
+              value={form.instruction}
+              onChange={(e) => setForm({ ...form, instruction: e.target.value })}
+              placeholder="What should the responder do immediately?"
+              rows={3}
+              className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] resize-y"
+            />
           </div>
         </div>
-      )}
+      </AccessibleModal>
     </div>
   );
 }

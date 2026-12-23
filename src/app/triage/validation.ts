@@ -177,7 +177,7 @@ export function validateTriageConfig(data: TriageFlowData): ValidationIssue[] {
             reportedCycles.add(canonicalKey);
             const cycleLabels = [...cycleNodes, nextId]
               .map((id) => `"${trunc(qById.get(id)?.question ?? `#${id}`, 24)}"`)
-              .join(" → ");
+              .join(" to ");
             issues.push({
               level: "error",
               message: `In "${c.name}", a multi-question loop (cycle) was detected: ${cycleLabels}.`,

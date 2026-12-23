@@ -5,11 +5,15 @@ import {
   RefreshCw,
   Loader2,
   Search,
+  Download,
+  Eye,
 } from "lucide-react";
 import { supabase } from "@/app/utils/supabase/client";
 import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox, type AuditLogRecord } from "@/app/services/demoSandbox";
 import { getRoleLabel, normalizeUserRole } from "@/app/utils/permissions";
+import { buildCsvContent, downloadCsvFile } from "@/app/utils/csvExport";
+import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
 
 const TABLE_OPTIONS = [
@@ -42,22 +46,92 @@ function actionBadgeStyle(action: AuditLogRecord["action"]): string {
     case "INSERT":
       return "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]";
     case "UPDATE":
-      return "bg-[#FFFBEB] text-[#D97706] border-[#FDE68A]";
+      return "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]";
     case "DELETE":
-      return "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]";
+      return "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]";
   }
+}
+
+const METADATA_LABELS: Record<string, string> = {
+  old_role: "Previous Role",
+  new_role: "New Role",
+  old_is_active: "Previous Account Status",
+  new_is_active: "New Account Status",
+  old_status: "Previous Status",
+  new_status: "New Status",
+  password_reset: "Password Reset",
+  full_name: "Display Name",
+  email: "Email Address",
+  title: "Title",
+  name: "Name",
+  category: "Category",
+  status: "Status",
+  priority: "Priority",
+  area: "Affected Area",
+  type: "Contact Type",
+  phone: "Phone Number",
+  schemaVersion: "Schema Version",
+  clusterCount: "Symptom Categories",
+  redFlagCount: "Red Flags",
+  ageGroupCount: "Age Groups",
+};
+
+export interface AuditMetadataRow {
+  key: string;
+  label: string;
+  value: string;
+}
+
+/**
+ * Converts a raw JSONB `audit_logs.metadata` object into clean, readable
+ * key-value rows for the Audit Log Details inspector.
+ */
+export function formatAuditMetadataEntries(
+  metadata: Record<string, unknown> | null | undefined,
+): AuditMetadataRow[] {
+  if (!metadata || typeof metadata !== "object") return [];
+  return Object.entries(metadata).map(([key, val]) => {
+    const label =
+      METADATA_LABELS[key] ??
+      key
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
+    let formatted: string;
+    if (val === null || val === undefined || val === "") {
+      formatted = "None";
+    } else if (key === "old_is_active" || key === "new_is_active") {
+      formatted = val === true ? "Active" : "Deactivated";
+    } else if (key === "old_role" || key === "new_role") {
+      const normalized = normalizeUserRole(val);
+      formatted = normalized ? getRoleLabel(normalized) : String(val);
+    } else if (typeof val === "boolean") {
+      formatted = val ? "Yes" : "No";
+    } else if (typeof val === "object") {
+      formatted = JSON.stringify(val);
+    } else {
+      formatted = String(val);
+    }
+
+    return { key, label, value: formatted };
+  });
 }
 
 export function AuditLogsPage() {
   const { isDemoMode } = useAuth();
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [filterTable, setFilterTable] = useState("All");
   const [filterAction, setFilterAction] = useState<string>("All");
   const [search, setSearch] = useState("");
+  const [selectedEntry, setSelectedEntry] = useState<AuditLogRecord | null>(null);
 
-  const fetchLogs = async () => {
-    setLoading(true);
+  const fetchLogs = async (options?: { background?: boolean }) => {
+    const isBg = options?.background === true;
+    if (isBg) setRefreshing(true);
+    else setLoading(true);
     try {
       if (isDemoMode) {
         setLogs(demoSandbox.getAuditLogs());
@@ -77,7 +151,8 @@ export function AuditLogsPage() {
       console.error("[TALA AuditLogs] Load failed:", err);
       toast.error(`Failed to load audit logs: ${msg}`);
     } finally {
-      setLoading(false);
+      if (isBg) setRefreshing(false);
+      else setLoading(false);
     }
   };
 
@@ -104,29 +179,79 @@ export function AuditLogsPage() {
     });
   }, [logs, filterTable, filterAction, search]);
 
+  const handleExportCsv = () => {
+    if (filtered.length === 0) return;
+    const headers = [
+      "timestamp",
+      "actor_email",
+      "actor_role",
+      "action",
+      "target_table",
+      "target_id",
+      "summary",
+      "metadata",
+    ];
+    const rows = filtered.map((entry) => [
+      formatAuditTimestamp(entry.created_at),
+      entry.actor_email || "system",
+      entry.actor_role || "system",
+      entry.action,
+      entry.target_table,
+      entry.target_id ?? "",
+      entry.summary,
+      entry.metadata && Object.keys(entry.metadata).length > 0
+        ? JSON.stringify(entry.metadata)
+        : "",
+    ]);
+    const csv = buildCsvContent(headers, rows);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsvFile(`tala-audit-logs_${stamp}.csv`, csv);
+    toast.success(`Exported ${filtered.length} audit log event${filtered.length === 1 ? "" : "s"} to CSV.`);
+  };
+
+  const selectedMetadataRows = useMemo(
+    () => formatAuditMetadataEntries(selectedEntry?.metadata),
+    [selectedEntry],
+  );
+
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#E2E8F0]">
         <div>
-          <h3 className="text-lg font-semibold text-[#0F172A]">
+          <h2 className="text-lg font-semibold text-[#0F172A]">
             Immutable Audit Trail
-          </h3>
+          </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Read-only record of content updates, clinical triage changes, and
             staff role or status modifications.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void fetchLogs()}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={loading || filtered.length === 0}
+            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Download className="w-3.5 h-3.5 text-[#475569]" aria-hidden="true" />
+            Export CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void fetchLogs({ background: true })}
+            disabled={loading || refreshing}
+            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Immutability Notice */}
@@ -147,15 +272,19 @@ export function AuditLogsPage() {
 
       {/* Filters Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+        <search className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+          <div className="relative w-full sm:w-64">
+            <Search
+              className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
-              type="text"
+              type="search"
+              aria-label="Search audit logs"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search actor, summary, or ID..."
-              className="pl-9 pr-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] w-64 focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+              className="pl-9 pr-4 py-2 min-h-[44px] bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A] w-full focus:border-[#0F766E]"
             />
           </div>
 
@@ -163,7 +292,7 @@ export function AuditLogsPage() {
             aria-label="Filter by table"
             value={filterTable}
             onChange={(e) => setFilterTable(e.target.value)}
-            className="px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#475569] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#475569] focus:border-[#0F766E] cursor-pointer"
           >
             {TABLE_OPTIONS.map((tbl) => (
               <option key={tbl} value={tbl}>
@@ -176,7 +305,7 @@ export function AuditLogsPage() {
             aria-label="Filter by action"
             value={filterAction}
             onChange={(e) => setFilterAction(e.target.value)}
-            className="px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#475569] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#475569] focus:border-[#0F766E] cursor-pointer"
           >
             {ACTION_OPTIONS.map((act) => (
               <option key={act} value={act}>
@@ -184,7 +313,7 @@ export function AuditLogsPage() {
               </option>
             ))}
           </select>
-        </div>
+        </search>
 
         <span className="text-xs font-mono text-[#64748B]">
           Showing {filtered.length} of {logs.length} event
@@ -194,44 +323,55 @@ export function AuditLogsPage() {
 
       {/* Audit Table */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto"
+          role="region"
+          aria-label="Audit logs table"
+          tabIndex={0}
+        >
           <table className="w-full text-left border-collapse">
+            <caption className="sr-only">
+              Immutable audit log events across governed tables
+            </caption>
             <thead>
               <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0]">
-                <th className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
                   Timestamp
                 </th>
-                <th className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
                   Actor
                 </th>
-                <th className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
                   Role
                 </th>
-                <th className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
                   Action
                 </th>
-                <th className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
                   Target Table
                 </th>
-                <th className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569]">
                   Summary
+                </th>
+                <th scope="col" className="px-4 py-3.5 text-xs font-semibold text-[#475569] text-right">
+                  Details
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center">
+                  <td colSpan={7} className="px-4 py-12 text-center">
                     <div className="inline-flex items-center gap-2 text-sm text-[#475569]">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" aria-hidden="true" />
                       Loading audit trail...
                     </div>
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center">
-                    <ScrollText className="w-7 h-7 text-[#94A3B8] mx-auto mb-2" />
+                  <td colSpan={7} className="px-4 py-12 text-center">
+                    <ScrollText className="w-7 h-7 text-[#64748B] mx-auto mb-2" aria-hidden="true" />
                     <p className="text-sm text-[#475569] font-medium">
                       No audit events match your filters
                     </p>
@@ -240,6 +380,9 @@ export function AuditLogsPage() {
               ) : (
                 filtered.map((entry) => {
                   const parsedRole = normalizeUserRole(entry.actor_role);
+                  const metaCount = entry.metadata
+                    ? Object.keys(entry.metadata).length
+                    : 0;
                   return (
                     <tr
                       key={entry.id}
@@ -278,6 +421,22 @@ export function AuditLogsPage() {
                       <td className="px-4 py-3.5 text-xs text-[#475569] leading-relaxed max-w-md">
                         {entry.summary}
                       </td>
+                      <td className="px-4 py-2 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEntry(entry)}
+                          aria-label={`Inspect audit event details for ${entry.target_table}`}
+                          className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#475569] hover:text-[#0F766E] text-xs font-medium transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Inspect</span>
+                          {metaCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] text-[#475569]">
+                              {metaCount}
+                            </span>
+                          )}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })
@@ -286,6 +445,102 @@ export function AuditLogsPage() {
           </table>
         </div>
       </div>
+
+      {/* Audit Event Details Modal */}
+      <AccessibleModal
+        open={selectedEntry !== null}
+        onClose={() => setSelectedEntry(null)}
+        title="Audit Event Details"
+        description={
+          selectedEntry
+            ? `${selectedEntry.action} on ${selectedEntry.target_table} · ${formatAuditTimestamp(selectedEntry.created_at)}`
+            : undefined
+        }
+        maxWidthClassName="max-w-lg"
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelectedEntry(null)}
+            className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
+          >
+            Close
+          </button>
+        }
+      >
+        {selectedEntry && (
+          <div className="space-y-5">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl divide-y divide-[#E2E8F0]">
+              <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span className="text-xs text-[#64748B]">Event ID</span>
+                <code className="text-xs font-mono text-[#0F172A] truncate">
+                  {selectedEntry.id}
+                </code>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span className="text-xs text-[#64748B]">Actor</span>
+                <span className="text-xs font-mono text-[#0F172A]">
+                  {selectedEntry.actor_email || "system"}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span className="text-xs text-[#64748B]">Role</span>
+                <span className="text-xs font-medium text-[#0F172A]">
+                  {(() => {
+                    const parsed = normalizeUserRole(selectedEntry.actor_role);
+                    return parsed
+                      ? getRoleLabel(parsed)
+                      : selectedEntry.actor_role || "System";
+                  })()}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span className="text-xs text-[#64748B]">Target Record</span>
+                <code className="text-xs font-mono text-[#0F172A] truncate">
+                  {selectedEntry.target_table}
+                  {selectedEntry.target_id ? ` (${selectedEntry.target_id})` : ""}
+                </code>
+              </div>
+              <div className="px-4 py-2.5 space-y-1">
+                <span className="text-xs text-[#64748B] block">Summary</span>
+                <p className="text-xs text-[#0F172A] leading-relaxed">
+                  {selectedEntry.summary}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-semibold text-[#0F172A] mb-2">
+                Recorded Metadata Payload
+              </h3>
+              {selectedMetadataRows.length === 0 ? (
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-5 text-center">
+                  <p className="text-xs text-[#64748B]">
+                    No additional metadata fields recorded for this event.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+                  <dl className="divide-y divide-[#E2E8F0]">
+                    {selectedMetadataRows.map((row) => (
+                      <div
+                        key={row.key}
+                        className="px-4 py-2.5 flex items-start justify-between gap-4"
+                      >
+                        <dt className="text-xs text-[#475569] font-medium shrink-0">
+                          {row.label}
+                        </dt>
+                        <dd className="text-xs font-mono text-[#0F172A] text-right break-all">
+                          {row.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </AccessibleModal>
     </div>
   );
 }

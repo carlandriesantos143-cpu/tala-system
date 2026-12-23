@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   PERSONAL_CONTACT_LABELS,
+  removePersonalContactWithUndo,
   sanitizeDialNumber,
   validatePersonalContactInput,
+  type PersonalContactRecord,
 } from "../personalContacts";
 
 describe("personalContacts validation & dialing helpers", () => {
@@ -67,5 +69,64 @@ describe("personalContacts validation & dialing helpers", () => {
     );
     expect(result.valid).toBe(false);
     expect(result.error).toBeTruthy();
+  });
+
+  it("deletes a personal contact and supports idempotent Undo restore", async () => {
+    const records: PersonalContactRecord[] = [
+      {
+        id: 42,
+        name: "Ate Maria (ICE)",
+        phone: "0917 555 0101",
+        label: "Family / ICE",
+        createdAt: "2026-12-22T08:00:00.000Z",
+      },
+    ];
+    let nextId = 43;
+    const store = {
+      async delete(id: number) {
+        const idx = records.findIndex((r) => r.id === id);
+        if (idx >= 0) records.splice(idx, 1);
+      },
+      async add(record: Omit<PersonalContactRecord, "id">) {
+        records.push({ id: nextId++, ...record });
+      },
+    };
+
+    const outcome = await removePersonalContactWithUndo(store, records[0]);
+    expect(outcome.deleted).toBe(true);
+    expect(records).toHaveLength(0);
+
+    // First undo restores the exact contact snapshot
+    expect(await outcome.restore()).toBe(true);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      name: "Ate Maria (ICE)",
+      phone: "0917 555 0101",
+      label: "Family / ICE",
+      createdAt: "2026-12-22T08:00:00.000Z",
+    });
+
+    // Repeated undo click is idempotent (no duplicate entries)
+    expect(await outcome.restore()).toBe(false);
+    expect(records).toHaveLength(1);
+  });
+
+  it("no-ops safely when attempting to remove a contact without an id", async () => {
+    let deleteCalled = false;
+    const store = {
+      async delete() {
+        deleteCalled = true;
+      },
+      async add() {},
+    };
+    const outcome = await removePersonalContactWithUndo(store, {
+      name: "Unsaved",
+      phone: "911",
+      label: "Hospital",
+      createdAt: "2026-12-22T08:00:00.000Z",
+    });
+    expect(outcome.deleted).toBe(false);
+    expect(deleteCalled).toBe(false);
+    expect(await outcome.restore()).toBe(false);
   });
 });

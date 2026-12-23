@@ -454,7 +454,12 @@ export const demoSandbox = {
         target_table: "health_articles",
         target_id: editingId,
         summary: `UPDATE article "${payload.title}" (${payload.status})`,
-        metadata: { category: payload.category, status: payload.status },
+        metadata: {
+          title: payload.title,
+          category: payload.category,
+          old_status: existing?.status ?? null,
+          new_status: payload.status,
+        },
       });
       return updated;
     }
@@ -472,9 +477,40 @@ export const demoSandbox = {
       target_table: "health_articles",
       target_id: created.id,
       summary: `INSERT article "${payload.title}" (${payload.status})`,
-      metadata: { category: payload.category, status: payload.status },
+      metadata: {
+        title: payload.title,
+        category: payload.category,
+        status: payload.status,
+      },
     });
     return created;
+  },
+  toggleArticleStatus: (
+    id: string,
+    actor: { id: string; email: string; role: UserRole },
+  ): DemoArticleRecord | null => {
+    const existing = state.articles.find((a) => a.id === id);
+    if (!existing) return null;
+    const nextStatus: DemoArticleRecord["status"] =
+      existing.status === "Published" ? "Draft" : "Published";
+    const updated: DemoArticleRecord = { ...existing, status: nextStatus };
+    state.articles = state.articles.map((a) => (a.id === id ? updated : a));
+    recordDemoAudit({
+      actor_id: actor.id,
+      actor_email: actor.email,
+      actor_role: actor.role,
+      action: "UPDATE",
+      target_table: "health_articles",
+      target_id: id,
+      summary: `UPDATE article "${existing.title}" (${existing.status} to ${nextStatus})`,
+      metadata: {
+        title: existing.title,
+        category: existing.category,
+        old_status: existing.status,
+        new_status: nextStatus,
+      },
+    });
+    return updated;
   },
   deleteArticle: (
     id: string,
@@ -490,6 +526,11 @@ export const demoSandbox = {
       target_table: "health_articles",
       target_id: id,
       summary: `DELETE article "${existing?.title ?? id}"`,
+      metadata: {
+        title: existing?.title ?? null,
+        category: existing?.category ?? null,
+        status: existing?.status ?? null,
+      },
     });
   },
 
@@ -515,6 +556,13 @@ export const demoSandbox = {
         target_table: "health_alerts",
         target_id: editingId,
         summary: `UPDATE alert "${payload.title}" [${payload.priority} / ${payload.status}]`,
+        metadata: {
+          title: payload.title,
+          priority: payload.priority,
+          old_status: existing?.status ?? null,
+          new_status: payload.status,
+          area: payload.area,
+        },
       });
       return updated;
     }
@@ -532,8 +580,42 @@ export const demoSandbox = {
       target_table: "health_alerts",
       target_id: created.id,
       summary: `INSERT alert "${payload.title}" [${payload.priority} / ${payload.status}]`,
+      metadata: {
+        title: payload.title,
+        priority: payload.priority,
+        status: payload.status,
+        area: payload.area,
+      },
     });
     return created;
+  },
+  toggleAlertStatus: (
+    id: string,
+    actor: { id: string; email: string; role: UserRole },
+  ): DemoAlertRecord | null => {
+    const existing = state.alerts.find((a) => a.id === id);
+    if (!existing) return null;
+    const nextStatus: DemoAlertRecord["status"] =
+      existing.status === "Resolved" ? "Active" : "Resolved";
+    const updated: DemoAlertRecord = { ...existing, status: nextStatus };
+    state.alerts = state.alerts.map((a) => (a.id === id ? updated : a));
+    recordDemoAudit({
+      actor_id: actor.id,
+      actor_email: actor.email,
+      actor_role: actor.role,
+      action: "UPDATE",
+      target_table: "health_alerts",
+      target_id: id,
+      summary: `UPDATE alert "${existing.title}" (${existing.status} to ${nextStatus})`,
+      metadata: {
+        title: existing.title,
+        priority: existing.priority,
+        old_status: existing.status,
+        new_status: nextStatus,
+        area: existing.area,
+      },
+    });
+    return updated;
   },
   deleteAlert: (
     id: string,
@@ -549,6 +631,12 @@ export const demoSandbox = {
       target_table: "health_alerts",
       target_id: id,
       summary: `DELETE alert "${existing?.title ?? id}"`,
+      metadata: {
+        title: existing?.title ?? null,
+        priority: existing?.priority ?? null,
+        status: existing?.status ?? null,
+        area: existing?.area ?? null,
+      },
     });
   },
 
@@ -559,6 +647,7 @@ export const demoSandbox = {
     actor: { id: string; email: string; role: UserRole },
   ): DemoContactRecord => {
     if (editingId) {
+      const existing = state.contacts.find((c) => c.id === editingId);
       const updated: DemoContactRecord = { id: editingId, ...payload };
       state.contacts = state.contacts.map((c) => (c.id === editingId ? updated : c));
       recordDemoAudit({
@@ -569,6 +658,13 @@ export const demoSandbox = {
         target_table: "emergency_contacts",
         target_id: editingId,
         summary: `UPDATE contact "${payload.name}" (${payload.status})`,
+        metadata: {
+          name: payload.name,
+          type: payload.type,
+          phone: payload.phone,
+          old_status: existing?.status ?? null,
+          new_status: payload.status,
+        },
       });
       return updated;
     }
@@ -587,8 +683,42 @@ export const demoSandbox = {
       target_table: "emergency_contacts",
       target_id: created.id,
       summary: `INSERT contact "${payload.name}" (${payload.status})`,
+      metadata: {
+        name: payload.name,
+        type: payload.type,
+        phone: payload.phone,
+        status: payload.status,
+      },
     });
     return created;
+  },
+  toggleContactStatus: (
+    id: string,
+    actor: { id: string; email: string; role: UserRole },
+  ): DemoContactRecord | null => {
+    const existing = state.contacts.find((c) => c.id === id);
+    if (!existing) return null;
+    const nextStatus: DemoContactRecord["status"] =
+      existing.status === "Active" ? "Inactive" : "Active";
+    const updated: DemoContactRecord = { ...existing, status: nextStatus };
+    state.contacts = state.contacts.map((c) => (c.id === id ? updated : c));
+    recordDemoAudit({
+      actor_id: actor.id,
+      actor_email: actor.email,
+      actor_role: actor.role,
+      action: "UPDATE",
+      target_table: "emergency_contacts",
+      target_id: id,
+      summary: `UPDATE contact "${existing.name}" (${existing.status} to ${nextStatus})`,
+      metadata: {
+        name: existing.name,
+        type: existing.type,
+        phone: existing.phone,
+        old_status: existing.status,
+        new_status: nextStatus,
+      },
+    });
+    return updated;
   },
   deleteContact: (
     id: string,
@@ -604,6 +734,11 @@ export const demoSandbox = {
       target_table: "emergency_contacts",
       target_id: id,
       summary: `DELETE contact "${existing?.name ?? id}"`,
+      metadata: {
+        name: existing?.name ?? null,
+        type: existing?.type ?? null,
+        status: existing?.status ?? null,
+      },
     });
   },
 
@@ -622,8 +757,10 @@ export const demoSandbox = {
       target_id: "seed-triage-default",
       summary: "UPDATE clinical triage protocol configuration (Sandbox)",
       metadata: {
+        schemaVersion: next.schemaVersion ?? 2,
         clusterCount: next.symptomClusters.length,
         redFlagCount: next.redFlags.length,
+        ageGroupCount: next.ageGroups.length,
       },
     });
   },

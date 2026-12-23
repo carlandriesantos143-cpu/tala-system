@@ -1,7 +1,10 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { useOutletContext } from "react-router";
 import { supabase } from "@/app/utils/supabase/client";
+import type { AdminOutletContext } from "@/app/components/layout/AdminLayout";
 import { useAuth } from "@/app/context/AuthContext";
 import { demoSandbox } from "@/app/services/demoSandbox";
+import { refreshResidentCacheInBackground } from "@/app/services/syncService";
 import { canEditTriageConfig } from "@/app/utils/permissions";
 import { toast } from "sonner";
 import {
@@ -44,6 +47,7 @@ interface TriagePageProps {
 }
 
 export function TriagePage({ onDirtyChange }: TriagePageProps) {
+  const outletCtx = useOutletContext<AdminOutletContext | null>();
   const { user, role, isDemoMode } = useAuth();
   const canEdit = canEditTriageConfig(role);
   const [activeStep, setActiveStep] = useState(1);
@@ -124,10 +128,12 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
+    outletCtx?.setHasUnsavedTriage(isDirty);
     return () => {
       onDirtyChange?.(false);
+      outletCtx?.setHasUnsavedTriage(false);
     };
-  }, [isDirty, onDirtyChange]);
+  }, [isDirty, onDirtyChange, outletCtx]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -229,6 +235,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
       }
 
       setSavedSnapshot(JSON.stringify(data));
+      refreshResidentCacheInBackground();
       toast.success("Triage configuration saved successfully!");
     } catch (err: unknown) {
       const msg =
@@ -363,8 +370,8 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
                 <span
                   className={`px-2 py-0.5 rounded text-xs font-semibold shrink-0 ${
                     rf.severity === "Critical"
-                      ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
-                      : "bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]"
+                      ? "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]"
+                      : "bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]"
                   }`}
                 >
                   {rf.severity}
@@ -530,9 +537,50 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
     !canEdit || isLoading || isSaving || errors.length > 0 || Boolean(fetchError);
 
   return (
-    <div className="flex h-full overflow-hidden bg-[#F8FAFC]">
-      {/* Step Sidebar */}
-      <div className="w-72 shrink-0 border-r border-[#E2E8F0] bg-white flex flex-col">
+    <div className="flex flex-col xl:flex-row h-full overflow-hidden bg-[#F8FAFC]">
+      {/* Compact Horizontal Step Bar (< 1280px tablet & narrow screens) */}
+      <div className="xl:hidden bg-white border-b border-[#E2E8F0] px-4 py-2 shrink-0">
+        <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar">
+          {steps.map((step) => {
+            const Icon = step.icon;
+            const isActive = activeStep === step.id;
+            return (
+              <button
+                key={step.id}
+                type="button"
+                aria-current={isActive ? "step" : undefined}
+                onClick={() => setActiveStep(step.id)}
+                className={`min-h-[44px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors duration-150 cursor-pointer shrink-0 ${
+                  isActive
+                    ? "bg-[#F0FDFA] border-[#0F766E] text-[#0F766E] font-semibold"
+                    : "bg-white border-[#E2E8F0] text-[#475569] hover:bg-[#F8FAFC]"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="font-mono text-[11px]">{step.id}.</span>
+                <span>{step.label}</span>
+              </button>
+            );
+          })}
+
+          {issues.length > 0 && (
+            <span
+              className={`ml-auto px-2.5 py-1.5 rounded-lg border font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                errors.length > 0
+                  ? "bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]"
+                  : "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+              }`}
+            >
+              {errors.length > 0 && `${errors.length} err`}
+              {errors.length > 0 && warnings.length > 0 && " · "}
+              {warnings.length > 0 && `${warnings.length} warn`}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Full Step Sidebar (>= 1280px desktop) */}
+      <div className="hidden xl:flex w-72 shrink-0 border-r border-[#E2E8F0] bg-white flex-col">
         <div className="p-5 border-b border-[#E2E8F0]">
           <div className="flex items-center gap-2.5 mb-1">
             <Activity className="w-5 h-5 text-[#0F766E]" />
@@ -674,7 +722,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
             <p
               className={`font-semibold text-xs ${
                 errors.length > 0
-                  ? "text-[#DC2626]"
+                  ? "text-[#B91C1C]"
                   : warnings.length > 0
                   ? "text-[#92400E]"
                   : "text-[#15803D]"
@@ -712,7 +760,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
                   />
                   <span
                     className={`text-[11px] leading-snug ${
-                      issue.level === "error" ? "text-[#DC2626]" : "text-[#92400E]"
+                      issue.level === "error" ? "text-[#B91C1C]" : "text-[#92400E]"
                     }`}
                   >
                     {issue.message}
@@ -722,7 +770,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
             </div>
           )}
           {errors.length > 0 && (
-            <p className="text-[#DC2626] mt-2 text-[11px] font-medium">
+            <p className="text-[#B91C1C] mt-2 text-[11px] font-medium">
               Resolve all validation errors before saving.
             </p>
           )}
@@ -734,9 +782,9 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
         {!canEdit && (
           <div
             role="status"
-            className="px-8 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center gap-2.5 shrink-0"
+            className="px-4 sm:px-6 lg:px-8 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center gap-2.5 shrink-0"
           >
-            <Lock className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
+            <Lock className="w-4 h-4 text-[#B45309] shrink-0" aria-hidden="true" />
             <p className="text-xs text-[#92400E]">
               <strong className="font-semibold text-[#0F172A]">
                 Read-Only Preview
@@ -749,9 +797,9 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
         {fetchError && (
           <div
             role="alert"
-            className="px-8 py-3 bg-[#FEF2F2] border-b border-[#FECACA] flex flex-wrap items-center justify-between gap-3 shrink-0"
+            className="px-4 sm:px-6 lg:px-8 py-3 bg-[#FEF2F2] border-b border-[#FECACA] flex flex-wrap items-center justify-between gap-3 shrink-0"
           >
-            <div className="flex items-center gap-2.5 text-xs text-[#DC2626]">
+            <div className="flex items-center gap-2.5 text-xs text-[#B91C1C]">
               <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 <strong className="font-semibold">
@@ -763,38 +811,38 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
             <button
               type="button"
               onClick={() => void fetchConfig()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#FECACA] hover:border-[#DC2626] text-[#DC2626] text-xs font-semibold transition-colors cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#FECACA] hover:border-[#DC2626] text-[#B91C1C] text-xs font-semibold transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               Retry Load
             </button>
           </div>
         )}
 
         {/* Persistent Step Header & Save Controls (Steps 1–5) */}
-        <div className="px-8 py-4 bg-white border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 lg:px-8 py-3.5 bg-white border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
             <div className="bg-[#F8FAFC] border border-[#E2E8F0] p-2.5 rounded-lg">
               {(() => {
                 const s = steps.find((st) => st.id === activeStep)!;
                 const Icon = s.icon;
-                return <Icon className="w-5 h-5 text-[#0F766E]" />;
+                return <Icon className="w-5 h-5 text-[#0F766E]" aria-hidden="true" />;
               })()}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[#64748B] font-mono text-[11px] font-medium">
                   Step {activeStep} of 5
                 </span>
                 {isDirty && (
-                  <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#D97706] text-[11px] font-medium">
+                  <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[11px] font-semibold">
                     Unsaved changes
                   </span>
                 )}
               </div>
-              <h3 className="text-[#0F172A] font-semibold text-base">
+              <h2 className="text-[#0F172A] font-semibold text-base">
                 {steps.find((s) => s.id === activeStep)?.label}
-              </h3>
+              </h2>
             </div>
           </div>
 
@@ -803,7 +851,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
               <button
                 type="button"
                 onClick={() => setActiveStep(activeStep - 1)}
-                className="px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer text-xs font-medium"
+                className="min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer text-xs font-medium"
               >
                 Previous
               </button>
@@ -813,7 +861,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
               <button
                 type="button"
                 onClick={() => setActiveStep(activeStep + 1)}
-                className="px-3.5 py-2 bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:border-[#0F766E] transition-colors cursor-pointer text-xs font-medium"
+                className="min-h-[44px] px-3.5 py-2 bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:border-[#0F766E] transition-colors cursor-pointer text-xs font-medium"
               >
                 Next Step
               </button>
@@ -824,9 +872,9 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
                 type="button"
                 disabled={isSaving}
                 onClick={handleDiscard}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#DC2626] hover:border-[#FECACA] rounded-lg transition-colors cursor-pointer text-xs font-medium disabled:opacity-50"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#B91C1C] hover:border-[#FECACA] rounded-lg transition-colors cursor-pointer text-xs font-medium disabled:opacity-50"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 Discard
               </button>
             )}
@@ -845,14 +893,14 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
                       ? "Resolve validation errors before saving"
                       : "Save triage configuration"
               }
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold"
             >
               {!canEdit ? (
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               ) : isSaving ? (
                 <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
-                <Save className="w-3.5 h-3.5" />
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
               )}
               {!canEdit
                 ? "Super Admin Only"
@@ -864,7 +912,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
         </div>
 
         {/* Step progress bar */}
-        <div className="px-8 pt-4 shrink-0">
+        <div className="px-4 sm:px-6 lg:px-8 pt-4 shrink-0">
           <div className="flex gap-1.5">
             {steps.map((step) => (
               <div
@@ -878,7 +926,7 @@ export function TriagePage({ onDirtyChange }: TriagePageProps) {
         </div>
 
         {/* Step content or Loading skeleton */}
-        <div className="flex-1 overflow-auto px-8 py-6">
+        <div className="flex-1 overflow-auto px-4 sm:px-6 lg:px-8 py-6">
           {isLoading ? (
             <div className="max-w-4xl space-y-4" aria-busy="true" aria-label="Loading triage configuration">
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-3 animate-pulse">

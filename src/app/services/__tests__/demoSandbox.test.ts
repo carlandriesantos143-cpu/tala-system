@@ -86,4 +86,40 @@ describe("demoSandbox — staff lifecycle & audit parity", () => {
     expect(latestAudit.target_table).toBe("bhw_users");
     expect(latestAudit.metadata.password_reset).toBe(true);
   });
+
+  it("supports 1-click status toggles for articles, contacts, and alerts with audit metadata", () => {
+    const article = demoSandbox.getArticles()[0];
+    const origArticleStatus = article.status;
+    const toggledArticle = demoSandbox.toggleArticleStatus(article.id, superAdminActor);
+    expect(toggledArticle?.status).toBe(
+      origArticleStatus === "Published" ? "Draft" : "Published",
+    );
+    const articleAudit = demoSandbox.getAuditLogs()[0];
+    expect(articleAudit.target_table).toBe("health_articles");
+    expect(articleAudit.metadata.old_status).toBe(origArticleStatus);
+    expect(articleAudit.metadata.new_status).toBe(toggledArticle?.status);
+
+    const contact = demoSandbox.getContacts()[0];
+    const origContactStatus = contact.status;
+    const toggledContact = demoSandbox.toggleContactStatus(contact.id, superAdminActor);
+    expect(toggledContact?.status).toBe(
+      origContactStatus === "Active" ? "Inactive" : "Active",
+    );
+    const contactAudit = demoSandbox.getAuditLogs()[0];
+    expect(contactAudit.target_table).toBe("emergency_contacts");
+    expect(contactAudit.metadata.old_status).toBe(origContactStatus);
+    expect(contactAudit.metadata.new_status).toBe(toggledContact?.status);
+
+    const activeAlert = demoSandbox.getAlerts().find((a) => a.status === "Active")!;
+    const resolvedAlert = demoSandbox.toggleAlertStatus(activeAlert.id, superAdminActor);
+    expect(resolvedAlert?.status).toBe("Resolved");
+    const resolveAudit = demoSandbox.getAuditLogs()[0];
+    expect(resolveAudit.target_table).toBe("health_alerts");
+    expect(resolveAudit.metadata.old_status).toBe("Active");
+    expect(resolveAudit.metadata.new_status).toBe("Resolved");
+
+    const reactivatedAlert = demoSandbox.toggleAlertStatus(activeAlert.id, superAdminActor);
+    expect(reactivatedAlert?.status).toBe("Active");
+    expect(demoSandbox.getAuditLogs()[0].metadata.new_status).toBe("Active");
+  });
 });

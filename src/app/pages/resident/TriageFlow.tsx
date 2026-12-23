@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   ArrowLeft,
   ShieldAlert,
@@ -11,6 +11,7 @@ import {
   Stethoscope,
   CircleAlert,
   CircleCheck,
+  Clock,
   X,
   XCircle,
   Phone,
@@ -31,8 +32,15 @@ import {
   selfRepair,
 } from "../../services/syncService";
 import { initialData } from "../../triage/initialData";
+import {
+  localizeSeverityLabel,
+  localizeTriageData,
+  localizeUrgencyLabel,
+} from "../../triage/triageTranslations";
 import { MedicalDisclaimer } from "../../components/shared/MedicalDisclaimer";
+import { AccessibleModal } from "../../components/ui/AccessibleModal";
 import { useLanguage } from "../../context/LanguageContext";
+import type { ResidentTranslations } from "../../constants/i18n";
 import type {
   Urgency,
   ResultConfig,
@@ -55,16 +63,17 @@ function mapUrgencyToCareTier(urgency: Urgency): CareTier {
   return "green";
 }
 
-function safeConsultResult(urgency: Urgency): ResultConfig {
+function safeConsultResult(
+  urgency: Urgency,
+  t: ResidentTranslations,
+  displayUrgency: string,
+): ResultConfig {
   return {
     urgency,
-    title: `${urgency}: Visit Community Health Station`,
-    description:
-      "This screening did not match a specific protocol branch. For safety, consult a community health worker or clinic.",
-    defaultAction:
-      "Visit your local community health station or clinic for proper evaluation.",
-    escalationNote:
-      "If symptoms worsen rapidly or danger signs appear, call 911 immediately.",
+    title: `${displayUrgency}: ${t.triage.safeFallback.titleSuffix}`,
+    description: t.triage.safeFallback.description,
+    defaultAction: t.triage.safeFallback.defaultAction,
+    escalationNote: t.triage.safeFallback.escalationNote,
     color: "amber",
   };
 }
@@ -109,25 +118,40 @@ export function TriageFlow({
   onEmergency,
   onContacts,
 }: TriageFlowProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const storedConfig = useLiveQuery(() => db.triageConfig.toArray());
   const isLoading = storedConfig === undefined;
 
-  let data: TriageFlowData = initialData;
-  if (storedConfig && storedConfig.length > 0) {
-    try {
-      const rawData = storedConfig[0].data;
-      const parsed = (
-        typeof rawData === "string" ? JSON.parse(rawData) : rawData
-      ) as TriageFlowData;
-      if (parsed && Array.isArray(parsed.ageGroups) && Array.isArray(parsed.symptomClusters)) {
-        data = parsed;
+  // Canonical protocol data (English keys preserved for anonymous analytics)
+  const rawProtocolData: TriageFlowData = useMemo(() => {
+    if (storedConfig && storedConfig.length > 0) {
+      try {
+        const rawData = storedConfig[0].data;
+        const parsed = (
+          typeof rawData === "string" ? JSON.parse(rawData) : rawData
+        ) as TriageFlowData;
+        if (
+          parsed &&
+          Array.isArray(parsed.ageGroups) &&
+          Array.isArray(parsed.symptomClusters)
+        ) {
+          return parsed;
+        }
+      } catch (err) {
+        console.error(
+          "[TALA] Failed to parse triage config, using bundled fallback:",
+          err,
+        );
       }
-    } catch (err) {
-      console.error("[TALA] Failed to parse triage config, using bundled fallback:", err);
-      data = initialData;
     }
-  }
+    return initialData;
+  }, [storedConfig]);
+
+  // Localized protocol view for resident display (EN or FIL)
+  const data = useMemo(
+    () => localizeTriageData(rawProtocolData, lang),
+    [rawProtocolData, lang],
+  );
 
   useEffect(() => {
     if (storedConfig && storedConfig.length === 0) {
@@ -142,13 +166,24 @@ export function TriageFlow({
   const [checkedFlags, setCheckedFlags] = useState<Set<number>>(new Set());
   const [activeCluster, setActiveCluster] = useState<number | null>(null);
   const [answers, setAnswers] = useState<Record<number, boolean>>({});
-  const [finalResult, setFinalResult] = useState<ResultConfig | null>(null);
+  const [finalUrgency, setFinalUrgency] = useState<Urgency | null>(null);
   const [completedAtIso, setCompletedAtIso] = useState<string>("");
   const [wasLoggedOffline, setWasLoggedOffline] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   const loggedRef = useRef(false);
+  const stepHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const hasMountedStepRef = useRef(false);
+
+  // Move focus to the active step heading on step transitions (WCAG 2.4.3)
+  useEffect(() => {
+    if (!hasMountedStepRef.current) {
+      hasMountedStepRef.current = true;
+      return;
+    }
+    stepHeadingRef.current?.focus();
+  }, [step]);
 
   const getVisibleClusters = useCallback((): SymptomCluster[] => {
     return (data.symptomClusters ?? [])
@@ -162,10 +197,40 @@ export function TriageFlow({
       .filter((c) => c.questions.length > 0);
   }, [data, selectedAge]);
 
-  const determineResult = useCallback((): ResultConfig => {
-    const visibleClusters = getVisibleClusters();
+  const visibleClusters = useMemo(
+    () => getVisibleClusters(),
+    [getVisibleClusters],
+  );
+
+  // Eliminate Step 4 dead-start: auto-select first visible category
+  useEffect(() => {
+    if (step !== 4 || visibleClusters.length === 0) return;
+    const stillVisible = visibleClusters.some((c) => c.id === activeCluster);
+    if (!stillVisible) {
+      setActiveCluster(visibleClusters[0].id);
+    }
+  }, [step, visibleClusters, activeCluster]);
+
+  const resolveResultConfig = useCallback(
+    (urgency: Urgency): ResultConfig => {
+      const match = data.resultConfigs?.find((r) => r.urgency === urgency);
+      return (
+        match ??
+        safeConsultResult(urgency, t, localizeUrgencyLabel(urgency, lang))
+      );
+    },
+    [data.resultConfigs, t, lang],
+  );
+
+  // Derive Step 5 result dynamically so toggling FIL | EN on Step 5 updates live!
+  const finalResult: ResultConfig | null = useMemo(() => {
+    if (!finalUrgency) return null;
+    return resolveResultConfig(finalUrgency);
+  }, [finalUrgency, resolveResultConfig]);
+
+  const determineUrgency = useCallback((): Urgency => {
     if (visibleClusters.length === 0) {
-      return safeConsultResult("Semi-Urgent");
+      return "Semi-Urgent";
     }
 
     let highestUrgency: Urgency = "Non-Urgent";
@@ -180,21 +245,30 @@ export function TriageFlow({
       }
     }
 
-    if (!anyTerminal) return safeConsultResult("Semi-Urgent");
-
-    const match = data.resultConfigs?.find((r) => r.urgency === highestUrgency);
-    return match ?? safeConsultResult(highestUrgency);
-  }, [answers, data, selectedAge, getVisibleClusters]);
+    return anyTerminal ? highestUrgency : "Semi-Urgent";
+  }, [answers, selectedAge, visibleClusters]);
 
   const logTriageSession = useCallback(
-    (result: ResultConfig | null, completed = true) => {
+    (urgency: Urgency | null, completed = true) => {
       const nowIso = new Date().toISOString();
       const offlineNow = !getCachedConnectivity();
+      // Keep canonical English labels in anonymous analytics so FIL/EN don't split charts
       const ageLabel =
-        data.ageGroups.find((a) => a.id === selectedAge)?.label ?? null;
+        rawProtocolData.ageGroups.find((a) => a.id === selectedAge)?.label ??
+        null;
       const userTypeLabel =
-        data.userTypes.find((u) => u.id === selectedUserType)?.label ?? null;
-      const flaggedClusters = getVisibleClusters()
+        rawProtocolData.userTypes.find((u) => u.id === selectedUserType)
+          ?.label ?? null;
+      const rawClusters = (rawProtocolData.symptomClusters ?? [])
+        .filter((c) => isVisibleForAge(c.ageGroupIds, selectedAge))
+        .map((c) => ({
+          ...c,
+          questions: (c.questions ?? []).filter((q) =>
+            isVisibleForAge(q.ageGroupIds, selectedAge),
+          ),
+        }))
+        .filter((c) => c.questions.length > 0);
+      const flaggedClusters = rawClusters
         .filter((c) => walkCluster(c, answers, selectedAge).started)
         .map((c) => c.name);
 
@@ -204,7 +278,7 @@ export function TriageFlow({
       }
 
       void queueTriageSession({
-        urgency_result: result?.urgency ?? null,
+        urgency_result: urgency,
         age_group: ageLabel,
         user_type: userTypeLabel,
         red_flag_count: checkedFlags.size,
@@ -215,14 +289,7 @@ export function TriageFlow({
       });
       loggedRef.current = true;
     },
-    [
-      data,
-      answers,
-      selectedAge,
-      selectedUserType,
-      checkedFlags,
-      getVisibleClusters,
-    ],
+    [rawProtocolData, answers, selectedAge, selectedUserType, checkedFlags],
   );
 
   const maybeLogAbandonment = () => {
@@ -248,7 +315,7 @@ export function TriageFlow({
   };
 
   const isStep4Complete = () => {
-    const walks = getVisibleClusters().map((c) =>
+    const walks = visibleClusters.map((c) =>
       walkCluster(c, answers, selectedAge),
     );
     const anyComplete = walks.some((w) => w.complete);
@@ -267,7 +334,7 @@ export function TriageFlow({
       case 3:
         return true;
       case 4:
-        if (getVisibleClusters().length === 0) return true;
+        if (visibleClusters.length === 0) return true;
         return isStep4Complete();
       default:
         return false;
@@ -276,18 +343,15 @@ export function TriageFlow({
 
   const handleNext = () => {
     if (step === 3 && checkedFlags.size > 0) {
-      const emergencyResult =
-        data.resultConfigs?.find((r) => r.urgency === "Emergency") ??
-        safeConsultResult("Emergency");
-      setFinalResult(emergencyResult);
-      logTriageSession(emergencyResult, true);
+      setFinalUrgency("Emergency");
+      logTriageSession("Emergency", true);
       setStep(5);
       return;
     }
     if (step === 4) {
-      const result = determineResult();
-      setFinalResult(result);
-      logTriageSession(result, true);
+      const urgency = determineUrgency();
+      setFinalUrgency(urgency);
+      logTriageSession(urgency, true);
       setStep(5);
       return;
     }
@@ -310,7 +374,7 @@ export function TriageFlow({
     setCheckedFlags(new Set());
     setActiveCluster(null);
     setAnswers({});
-    setFinalResult(null);
+    setFinalUrgency(null);
     setCompletedAtIso("");
     setCopied(false);
     loggedRef.current = false;
@@ -332,8 +396,9 @@ export function TriageFlow({
 
   const enabledAgeGroups = data.ageGroups.filter((a) => a.enabled);
   const enabledUserTypes = data.userTypes.filter((u) => u.enabled);
-  const visibleClusters = getVisibleClusters();
-  const activeVisibleCluster = visibleClusters.find((c) => c.id === activeCluster);
+  const activeVisibleCluster = visibleClusters.find(
+    (c) => c.id === activeCluster,
+  );
   const activeWalk = activeVisibleCluster
     ? walkCluster(activeVisibleCluster, answers, selectedAge)
     : null;
@@ -351,28 +416,33 @@ export function TriageFlow({
     .filter((f) => checkedFlags.has(f.id))
     .map((f) => f.symptom);
 
+  const localeTag = lang === "fil" ? "fil-PH" : "en-PH";
   const formattedTimestamp = completedAtIso
-    ? new Date(completedAtIso).toLocaleString("en-PH", {
+    ? new Date(completedAtIso).toLocaleString(localeTag, {
         dateStyle: "medium",
         timeStyle: "short",
       })
-    : new Date().toLocaleString("en-PH", {
+    : new Date().toLocaleString(localeTag, {
         dateStyle: "medium",
         timeStyle: "short",
       });
 
   const handleCopySummary = async () => {
     if (!finalResult) return;
+    const urgencyLabel = localizeUrgencyLabel(
+      finalResult.urgency as Urgency,
+      lang,
+    );
     const summaryLines = [
-      "TALA Offline Triage Summary (Zero PII / RA 10173)",
-      `Timestamp: ${formattedTimestamp}`,
-      `Urgency Tier: ${finalResult.urgency}`,
-      `Age Bracket: ${selectedAgeLabel ?? t.triage.summary.none}`,
-      `Assessed By: ${selectedUserTypeLabel ?? t.triage.summary.none}`,
-      `Symptom Categories: ${screenedClusterNames.length ? screenedClusterNames.join(", ") : t.triage.summary.none}`,
-      `Red Flags Checked: ${flaggedRedFlagNames.length ? flaggedRedFlagNames.join("; ") : t.triage.summary.none}`,
-      `Recommended Action: ${finalResult.defaultAction}`,
-      "Note: General guidance only. Not a medical diagnosis. Contains zero personal identifiers.",
+      t.triage.summary.copyHeader,
+      `${t.triage.summary.timestampLabel}: ${formattedTimestamp}`,
+      `${t.triage.summary.tierLabel}: ${urgencyLabel}`,
+      `${t.triage.summary.ageLabel}: ${selectedAgeLabel ?? t.triage.summary.none}`,
+      `${t.triage.summary.userTypeLabel}: ${selectedUserTypeLabel ?? t.triage.summary.none}`,
+      `${t.triage.summary.clustersLabel}: ${screenedClusterNames.length ? screenedClusterNames.join(", ") : t.triage.summary.none}`,
+      `${t.triage.summary.redFlagsLabel}: ${flaggedRedFlagNames.length ? flaggedRedFlagNames.join("; ") : t.triage.summary.none}`,
+      `${t.triage.summary.actionLabel}: ${finalResult.defaultAction}`,
+      t.triage.summary.copyDisclaimer,
     ].join("\n");
 
     const ok = await copyTextWithFallback(summaryLines);
@@ -405,13 +475,15 @@ export function TriageFlow({
         <p className="text-sm font-medium text-[#0F172A] leading-relaxed">
           {q.question}
         </p>
+        {/* Neutral brand-teal selected toggles; severity colors reserved strictly for outcomes */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
+            aria-pressed={answer === true}
             onClick={() => setAnswers({ ...answers, [q.id]: true })}
             className={`min-h-[48px] rounded-lg border text-sm font-semibold transition-colors duration-150 cursor-pointer ${
               answer === true
-                ? "border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]"
+                ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
                 : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:border-[#94A3B8]"
             }`}
           >
@@ -419,10 +491,11 @@ export function TriageFlow({
           </button>
           <button
             type="button"
+            aria-pressed={answer === false}
             onClick={() => setAnswers({ ...answers, [q.id]: false })}
             className={`min-h-[48px] rounded-lg border text-sm font-semibold transition-colors duration-150 cursor-pointer ${
               answer === false
-                ? "border-[#0F766E] bg-[#F0FDF4] text-[#0F766E]"
+                ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
                 : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:border-[#94A3B8]"
             }`}
           >
@@ -430,7 +503,7 @@ export function TriageFlow({
           </button>
         </div>
 
-        {answer !== undefined && (
+        {answer !== undefined && branchUrgency && (
           <div
             className={`p-3 rounded-lg border text-xs leading-relaxed ${
               branchTier === "red"
@@ -441,7 +514,8 @@ export function TriageFlow({
             }`}
           >
             <p className="font-semibold">
-              {answer ? q.yesBranch.label : q.noBranch.label} ({branchUrgency})
+              {answer ? q.yesBranch.label : q.noBranch.label} (
+              {localizeUrgencyLabel(branchUrgency, lang)})
             </p>
             <p className="mt-0.5">
               {answer ? q.yesBranch.action : q.noBranch.action}
@@ -463,7 +537,7 @@ export function TriageFlow({
             aria-label={t.common.back}
             className="min-w-[48px] min-h-[48px] -ml-2 flex items-center justify-center rounded-lg text-[#0F172A] hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
           </button>
 
           <div className="flex-1 min-w-0">
@@ -483,84 +557,89 @@ export function TriageFlow({
               aria-label={t.common.exit}
               className="min-w-[48px] min-h-[48px] -mr-2 flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           )}
         </div>
 
-        {/* Clean hairline progress bar */}
+        {/* Accessible hairline step progress indicator */}
         {step < 5 && (
-          <div className="flex gap-1.5 mt-2.5" aria-hidden="true">
-            {[1, 2, 3, 4, 5].map((s) => (
-              <div
-                key={s}
-                className={`h-1 flex-1 rounded-full transition-colors duration-150 ${
-                  s <= step ? "bg-[#0F766E]" : "bg-[#E2E8F0]"
-                }`}
-              />
-            ))}
-          </div>
+          <ol
+            aria-label={t.triage.progressAriaLabel}
+            className="flex gap-1.5 mt-2.5 list-none p-0 m-0"
+          >
+            {t.triage.stepLabels.map((label, idx) => {
+              const s = idx + 1;
+              const isCurrent = s === step;
+              return (
+                <li
+                  key={label}
+                  aria-current={isCurrent ? "step" : undefined}
+                  className={`h-1.5 flex-1 rounded-full transition-colors duration-150 ${
+                    s <= step ? "bg-[#0F766E]" : "bg-[#E2E8F0]"
+                  }`}
+                >
+                  <span className="sr-only">
+                    {t.triage.stepPrefix} {s}: {label}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
 
-      {/* Exit Confirmation Dialog */}
-      {showExitConfirm && (
-        <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-5"
-          onClick={() => setShowExitConfirm(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="triage-exit-title"
-            className="w-full max-w-xs rounded-xl bg-white border border-[#E2E8F0] p-5 space-y-4 shadow-md"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="space-y-1">
-              <h3
-                id="triage-exit-title"
-                className="text-base font-semibold text-[#0F172A]"
-              >
-                {t.triage.exitTitle}
-              </h3>
-              <p className="text-xs text-[#475569] leading-relaxed">
-                {t.triage.exitBody}
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowExitConfirm(false)}
-                className="min-h-[48px] rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-sm font-medium cursor-pointer"
-              >
-                {t.common.continueLabel}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowExitConfirm(false);
-                  onBack();
-                }}
-                className="min-h-[48px] rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold cursor-pointer"
-              >
-                {t.common.exit}
-              </button>
-            </div>
+      {/* Accessible Exit Confirmation Dialog (native <dialog>, zero shadow) */}
+      <AccessibleModal
+        open={showExitConfirm}
+        onClose={() => setShowExitConfirm(false)}
+        title={t.triage.exitTitle}
+        description={t.triage.exitBody}
+        titleId="triage-exit-title"
+        maxWidthClassName="max-w-xs"
+        showCloseButton={false}
+        footer={
+          <div className="w-full grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setShowExitConfirm(false)}
+              className="min-h-[48px] rounded-lg bg-white border border-[#E2E8F0] text-[#0F172A] text-sm font-medium hover:bg-[#F8FAFC] cursor-pointer"
+            >
+              {t.common.continueLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowExitConfirm(false);
+                onBack();
+              }}
+              className="min-h-[48px] rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold cursor-pointer"
+            >
+              {t.common.exit}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      />
 
       {/* Main Step Canvas */}
-      <div className="print-clean flex-1 w-full px-4 py-5 space-y-5 overflow-auto">
+      <div className="print-clean flex-1 w-full px-4 py-5 space-y-5 overflow-auto scroll-pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
         {/* STEP 1: Disclaimer */}
         {step === 1 && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center shrink-0">
-                <ShieldAlert className="w-5 h-5 text-[#0F766E]" />
+                <ShieldAlert
+                  className="w-5 h-5 text-[#0F766E]"
+                  aria-hidden="true"
+                />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-[#0F172A]">
+                <h2
+                  ref={stepHeadingRef}
+                  tabIndex={-1}
+                  className="text-lg font-bold text-[#0F172A] focus:outline-none"
+                >
                   {t.triage.disclaimerHeading}
                 </h2>
               </div>
@@ -576,7 +655,7 @@ export function TriageFlow({
               {t.triage.disclaimerBullets.map((item) => (
                 <li key={item} className="py-3 flex items-start gap-2.5">
                   <CircleAlert
-                    className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5"
+                    className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span className="text-xs text-[#475569] leading-relaxed">
@@ -592,7 +671,7 @@ export function TriageFlow({
               aria-pressed={agreed}
               className={`w-full min-h-[56px] flex items-center gap-3 px-4 py-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                 agreed
-                  ? "border-[#0F766E] bg-[#F0FDF4] text-[#0F172A]"
+                  ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F172A]"
                   : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#94A3B8]"
               }`}
             >
@@ -600,10 +679,15 @@ export function TriageFlow({
                 className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${
                   agreed
                     ? "bg-[#0F766E] border-[#0F766E]"
-                    : "bg-white border-[#CBD5E1]"
+                    : "bg-white border-[#94A3B8]"
                 }`}
               >
-                {agreed && <CheckCircle2 className="w-4 h-4 text-white" />}
+                {agreed && (
+                  <CheckCircle2
+                    className="w-4 h-4 text-white"
+                    aria-hidden="true"
+                  />
+                )}
               </div>
               <span className="text-sm font-medium leading-snug">
                 {t.triage.disclaimerAgree}
@@ -616,7 +700,11 @@ export function TriageFlow({
         {step === 2 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-lg font-bold text-[#0F172A]">
+              <h2
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="text-lg font-bold text-[#0F172A] focus:outline-none"
+              >
                 {t.triage.patientInfoHeading}
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
@@ -641,7 +729,7 @@ export function TriageFlow({
                         aria-pressed={active}
                         className={`min-h-[56px] flex items-center gap-2.5 p-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                           active
-                            ? "border-[#0F766E] bg-[#F0FDF4] text-[#0F766E]"
+                            ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
                             : "border-[#E2E8F0] bg-white text-[#0F172A] hover:border-[#94A3B8]"
                         }`}
                       >
@@ -655,7 +743,7 @@ export function TriageFlow({
                           <p className="text-xs font-semibold truncate">
                             {ag.label}
                           </p>
-                          <p className="text-[11px] text-[#64748B] truncate">
+                          <p className="text-xs text-[#64748B] truncate">
                             {ag.rangeDesc}
                           </p>
                         </div>
@@ -663,7 +751,9 @@ export function TriageFlow({
                     );
                   })
                 ) : (
-                  <p className="text-xs text-[#64748B]">{t.triage.noAgeGroups}</p>
+                  <p className="text-xs text-[#64748B]">
+                    {t.triage.noAgeGroups}
+                  </p>
                 )}
               </div>
             </div>
@@ -684,7 +774,7 @@ export function TriageFlow({
                         aria-pressed={active}
                         className={`w-full min-h-[56px] flex items-center gap-3 px-4 py-3 rounded-lg border text-left transition-colors duration-150 cursor-pointer ${
                           active
-                            ? "border-[#0F766E] bg-[#F0FDF4]"
+                            ? "border-[#0F766E] bg-[#F0FDFA]"
                             : "border-[#E2E8F0] bg-white hover:border-[#94A3B8]"
                         }`}
                       >
@@ -692,7 +782,7 @@ export function TriageFlow({
                           className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                             active
                               ? "border-[#0F766E] bg-[#0F766E]"
-                              : "border-[#CBD5E1]"
+                              : "border-[#94A3B8]"
                           }`}
                         >
                           {active && (
@@ -715,7 +805,9 @@ export function TriageFlow({
                     );
                   })
                 ) : (
-                  <p className="text-xs text-[#64748B]">{t.triage.noUserTypes}</p>
+                  <p className="text-xs text-[#64748B]">
+                    {t.triage.noUserTypes}
+                  </p>
                 )}
               </div>
             </div>
@@ -726,7 +818,11 @@ export function TriageFlow({
         {step === 3 && (
           <div className="space-y-4">
             <div>
-              <h2 className="text-lg font-bold text-[#0F172A]">
+              <h2
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="text-lg font-bold text-[#0F172A] focus:outline-none"
+              >
                 {t.triage.redFlagsHeading}
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
@@ -739,12 +835,15 @@ export function TriageFlow({
                 role="alert"
                 className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 flex items-center gap-3"
               >
-                <CircleAlert className="w-5 h-5 text-[#DC2626] shrink-0" />
+                <CircleAlert
+                  className="w-5 h-5 text-[#DC2626] shrink-0"
+                  aria-hidden="true"
+                />
                 <div>
-                  <p className="text-xs font-semibold text-[#DC2626]">
+                  <p className="text-xs font-semibold text-[#B91C1C]">
                     {t.triage.emergencyDetectedTitle}
                   </p>
-                  <p className="text-[11px] text-[#991B1B]">
+                  <p className="text-xs text-[#991B1B]">
                     {checkedFlags.size} {t.triage.emergencyDetectedSub}
                   </p>
                 </div>
@@ -771,11 +870,14 @@ export function TriageFlow({
                         className={`w-5 h-5 rounded flex items-center justify-center shrink-0 mt-0.5 border ${
                           checked
                             ? "bg-[#DC2626] border-[#DC2626]"
-                            : "bg-white border-[#CBD5E1]"
+                            : "bg-white border-[#94A3B8]"
                         }`}
                       >
                         {checked && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 text-white"
+                            aria-hidden="true"
+                          />
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -789,11 +891,11 @@ export function TriageFlow({
                         <span
                           className={`inline-block mt-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
                             flag.severity === "Critical"
-                              ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
-                              : "bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]"
+                              ? "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]"
+                              : "bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]"
                           }`}
                         >
-                          {flag.severity}
+                          {localizeSeverityLabel(flag.severity, lang)}
                         </span>
                       </div>
                     </button>
@@ -808,7 +910,10 @@ export function TriageFlow({
 
             {checkedFlags.size === 0 && (
               <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg p-3.5 flex items-center gap-2.5">
-                <CircleCheck className="w-4 h-4 text-[#15803D] shrink-0" />
+                <CircleCheck
+                  className="w-4 h-4 text-[#15803D] shrink-0"
+                  aria-hidden="true"
+                />
                 <p className="text-xs text-[#166534]">{t.triage.ifNoneApply}</p>
               </div>
             )}
@@ -819,7 +924,11 @@ export function TriageFlow({
         {step === 4 && (
           <div className="space-y-4">
             <div>
-              <h2 className="text-lg font-bold text-[#0F172A]">
+              <h2
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="text-lg font-bold text-[#0F172A] focus:outline-none"
+              >
                 {t.triage.symptomsHeading}
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
@@ -829,7 +938,10 @@ export function TriageFlow({
 
             {visibleClusters.length === 0 && (
               <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-4 flex items-start gap-3">
-                <CircleAlert className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+                <CircleAlert
+                  className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
                 <div>
                   <p className="text-xs font-semibold text-[#92400E]">
                     {t.triage.noAgeQuestionsTitle}
@@ -841,9 +953,9 @@ export function TriageFlow({
               </div>
             )}
 
-            {/* Category selector buttons */}
+            {/* Scannable wrapped category chip grid (zero hidden off-screen pills) */}
             {visibleClusters.length > 0 && (
-              <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 hide-scrollbar">
+              <div className="flex flex-wrap gap-2">
                 {visibleClusters.map((cluster) => {
                   const active = activeCluster === cluster.id;
                   const walk = walkCluster(cluster, answers, selectedAge);
@@ -853,26 +965,38 @@ export function TriageFlow({
                     <button
                       key={cluster.id}
                       type="button"
-                      onClick={() => setActiveCluster(active ? null : cluster.id)}
-                      className={`min-h-[48px] px-4 rounded-lg whitespace-nowrap border text-xs font-semibold transition-colors duration-150 cursor-pointer flex items-center gap-2 ${
+                      aria-pressed={active}
+                      onClick={() => setActiveCluster(cluster.id)}
+                      className={`min-h-[48px] px-3.5 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer inline-flex items-center gap-1.5 ${
                         active
                           ? "bg-[#0F766E] text-white border-[#0F766E]"
                           : complete
                             ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
                             : inProgress
-                              ? "bg-[#FFFBEB] text-[#D97706] border-[#FDE68A]"
+                              ? "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]"
                               : "bg-white text-[#475569] border-[#E2E8F0] hover:border-[#94A3B8]"
                       }`}
                     >
                       <span>{cluster.name}</span>
-                      {complete && !active && (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      {complete && (
+                        <span className="inline-flex items-center gap-1">
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">
+                            {t.triage.completedLabel}
+                          </span>
+                        </span>
                       )}
                       {inProgress && !active && (
-                        <span
-                          className="w-2 h-2 rounded-full bg-[#D97706]"
-                          aria-label="In progress"
-                        />
+                        <span className="inline-flex items-center gap-1 text-[11px]">
+                          <Clock
+                            className="w-3.5 h-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{t.triage.inProgressLabel}</span>
+                        </span>
                       )}
                     </button>
                   );
@@ -880,41 +1004,51 @@ export function TriageFlow({
               </div>
             )}
 
-            {/* Questions */}
+            {/* Questions (auto-expanded first visible category) */}
             {visibleClusters.length > 0 &&
               (activeVisibleCluster && activeWalk ? (
                 <div className="space-y-3">
                   {activeWalk.path.map((p) => renderQuestionCard(p.question))}
                   {activeWalk.current && renderQuestionCard(activeWalk.current)}
 
-                  {activeWalk.complete && activeWalk.terminal && (() => {
-                    const tier = mapUrgencyToCareTier(activeWalk.terminal);
-                    return (
-                      <div
-                        className={`rounded-lg border p-4 flex items-start gap-3 ${
-                          tier === "red"
-                            ? "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
-                            : tier === "amber"
-                              ? "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
-                              : "bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]"
-                        }`}
-                      >
-                        <CircleCheck className="w-5 h-5 shrink-0 mt-0.5" />
-                        <div>
-                          <p className="text-xs font-semibold">
-                            {t.triage.categoryOutcomePrefix} {activeWalk.terminal}
-                          </p>
-                          <p className="text-xs mt-0.5 opacity-90">
-                            {t.triage.categoryOutcomeHint}
-                          </p>
+                  {activeWalk.complete &&
+                    activeWalk.terminal &&
+                    (() => {
+                      const tier = mapUrgencyToCareTier(activeWalk.terminal);
+                      return (
+                        <div
+                          role="status"
+                          className={`rounded-lg border p-4 flex items-start gap-3 ${
+                            tier === "red"
+                              ? "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
+                              : tier === "amber"
+                                ? "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+                                : "bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]"
+                          }`}
+                        >
+                          <CircleCheck
+                            className="w-5 h-5 shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="text-xs font-semibold">
+                              {t.triage.categoryOutcomePrefix}{" "}
+                              {localizeUrgencyLabel(activeWalk.terminal, lang)}
+                            </p>
+                            <p className="text-xs mt-0.5">
+                              {t.triage.categoryOutcomeHint}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })()}
+                      );
+                    })()}
                 </div>
               ) : (
                 <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-8 text-center">
-                  <Stethoscope className="w-8 h-8 text-[#94A3B8] mx-auto mb-2.5" />
+                  <Stethoscope
+                    className="w-8 h-8 text-[#64748B] mx-auto mb-2.5"
+                    aria-hidden="true"
+                  />
                   <p className="text-sm font-medium text-[#475569]">
                     {t.triage.selectCategoryPrompt}
                   </p>
@@ -926,7 +1060,10 @@ export function TriageFlow({
 
             {visibleClusters.length > 0 && !isStep4Complete() && (
               <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-3.5 flex items-start gap-2.5">
-                <CircleAlert className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                <CircleAlert
+                  className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
                 <p className="text-xs text-[#92400E] leading-relaxed">
                   {t.triage.incompleteReminder}
                 </p>
@@ -935,340 +1072,399 @@ export function TriageFlow({
           </div>
         )}
 
-        {/* STEP 5: NHS-Style 3-Tier Care Card + Zero-PII Shareable Summary */}
-        {step === 5 && finalResult && (() => {
-          const tier = mapUrgencyToCareTier(finalResult.urgency as Urgency);
-          const care = t.triage.careCard;
+        {/* STEP 5: 3-Tier Care Card + Anonymous Shareable Summary */}
+        {step === 5 &&
+          finalResult &&
+          (() => {
+            const tier = mapUrgencyToCareTier(finalResult.urgency as Urgency);
+            const care = t.triage.careCard;
 
-          const headerBg =
-            tier === "red"
-              ? "bg-[#DC2626]"
-              : tier === "amber"
-                ? "bg-[#D97706]"
-                : "bg-[#15803D]";
-          const cardBorder =
-            tier === "red"
-              ? "border-[#FECACA]"
-              : tier === "amber"
-                ? "border-[#FDE68A]"
-                : "border-[#BBF7D0]";
-          const cardSurface =
-            tier === "red"
-              ? "bg-[#FEF2F2]/40"
-              : tier === "amber"
-                ? "bg-[#FFFBEB]/40"
-                : "bg-[#F0FDF4]/40";
-          const careTitle =
-            tier === "red"
-              ? care.redHeader
-              : tier === "amber"
-                ? care.amberHeader
-                : care.greenHeader;
-          const careSubtitle =
-            tier === "red"
-              ? care.redSub
-              : tier === "amber"
-                ? care.amberSub
-                : care.greenSub;
+            // AA-verified headers: Red 4.83:1, Amber (#B45309) 5.02:1, Green 5.02:1
+            const headerBg =
+              tier === "red"
+                ? "bg-[#DC2626]"
+                : tier === "amber"
+                  ? "bg-[#B45309]"
+                  : "bg-[#15803D]";
+            const cardBorder =
+              tier === "red"
+                ? "border-[#FECACA]"
+                : tier === "amber"
+                  ? "border-[#FDE68A]"
+                  : "border-[#BBF7D0]";
+            const cardSurface =
+              tier === "red"
+                ? "bg-[#FEF2F2]/40"
+                : tier === "amber"
+                  ? "bg-[#FFFBEB]/40"
+                  : "bg-[#F0FDF4]/40";
+            const careTitle =
+              tier === "red"
+                ? care.redHeader
+                : tier === "amber"
+                  ? care.amberHeader
+                  : care.greenHeader;
+            const careSubtitle =
+              tier === "red"
+                ? care.redSub
+                : tier === "amber"
+                  ? care.amberSub
+                  : care.greenSub;
 
-          return (
-            <div className="space-y-5">
-              {/* NHS Digital Service Manual Care Card */}
-              <section
-                aria-label="Triage Care Card"
-                className={`rounded-xl border-2 ${cardBorder} ${cardSurface} overflow-hidden`}
-              >
-                <div className={`${headerBg} px-5 py-4 text-white`}>
-                  <div className="flex items-start gap-3">
-                    {tier === "red" ? (
-                      <CircleAlert className="w-6 h-6 shrink-0 mt-0.5" />
-                    ) : tier === "amber" ? (
-                      <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" />
-                    ) : (
-                      <CircleCheck className="w-6 h-6 shrink-0 mt-0.5" />
-                    )}
-                    <div className="space-y-0.5">
-                      <h2 className="text-base font-bold leading-snug">
-                        {careTitle}
-                      </h2>
-                      <p className="text-xs text-white/90">{careSubtitle}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white p-5 space-y-4">
-                  {/* Immediate Emergency 1-tap Call CTA for Red Tier */}
-                  {tier === "red" && (
-                    <div className="no-print space-y-2.5">
-                      <a
-                        href={`tel:${NATIONAL_EMERGENCY_NUMBER}`}
-                        className="w-full min-h-[52px] px-4 py-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors duration-150"
-                      >
-                        <Phone className="w-5 h-5" />
-                        <span>{care.call911Cta}</span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={onEmergency}
-                        className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#DC2626] font-semibold text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
-                      >
-                        <Phone className="w-4 h-4" />
-                        <span>{care.openHotlinesCta}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Amber Tier 1-tap Health Station Contacts CTA */}
-                  {tier === "amber" && onContacts && (
-                    <div className="no-print">
-                      <button
-                        type="button"
-                        onClick={onContacts}
-                        className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
-                      >
-                        <MapPin className="w-4 h-4" />
-                        <span>{care.viewStationsCta}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Clinical guidance from active triage protocol */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-semibold text-[#0F172A]">
-                        {care.whatToDo}
-                      </h3>
-                      {finalResult.timeframe && (
-                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]">
-                          {finalResult.timeframe}
-                        </span>
+            return (
+              <div className="space-y-5">
+                {/* 3-Tier Clinical Care Card */}
+                <section
+                  aria-label="Triage Care Card"
+                  className={`rounded-xl border-2 ${cardBorder} ${cardSurface} overflow-hidden`}
+                >
+                  <div className={`${headerBg} px-5 py-4 text-white`}>
+                    <div className="flex items-start gap-3">
+                      {tier === "red" ? (
+                        <CircleAlert
+                          className="w-6 h-6 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                      ) : tier === "amber" ? (
+                        <AlertTriangle
+                          className="w-6 h-6 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <CircleCheck
+                          className="w-6 h-6 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
                       )}
-                    </div>
-                    <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-line">
-                      {finalResult.defaultAction}
-                    </p>
-                  </div>
-
-                  {/* Green Tier Do / Avoid Self-Care Checklist */}
-                  {tier === "green" && (
-                    <div className="grid grid-cols-1 gap-3 pt-3 border-t border-[#E2E8F0]">
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold text-[#15803D]">
-                          {care.doHeading}
-                        </p>
-                        <ul className="space-y-1.5">
-                          {care.homeCareDos.map((item) => (
-                            <li
-                              key={item}
-                              className="flex items-start gap-2 text-xs text-[#475569] leading-relaxed"
-                            >
-                              <Check className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
-                              <span>{item}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
-                        <p className="text-xs font-semibold text-[#DC2626]">
-                          {care.dontHeading}
-                        </p>
-                        <ul className="space-y-1.5">
-                          {care.homeCareDonts.map((item) => (
-                            <li
-                              key={item}
-                              className="flex items-start gap-2 text-xs text-[#475569] leading-relaxed"
-                            >
-                              <X className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
-                              <span>{item}</span>
-                            </li>
-                          ))}
-                        </ul>
+                      <div className="space-y-0.5">
+                        <h2
+                          ref={stepHeadingRef}
+                          tabIndex={-1}
+                          className="text-base font-bold leading-snug focus:outline-none"
+                        >
+                          {careTitle}
+                        </h2>
+                        <p className="text-xs text-white">{careSubtitle}</p>
                       </div>
                     </div>
-                  )}
+                  </div>
 
-                  {/* Checked Red Flags */}
-                  {flaggedRedFlagNames.length > 0 && (
-                    <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2">
-                      <p className="text-xs font-semibold text-[#DC2626]">
-                        {care.redFlagsDetected}
-                      </p>
-                      <ul className="space-y-1.5">
-                        {flaggedRedFlagNames.map((symptom) => (
-                          <li
-                            key={symptom}
-                            className="flex items-start gap-2 text-xs text-[#991B1B]"
-                          >
-                            <XCircle className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5" />
-                            <span>{symptom}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Escalation Warning Strip */}
-                  <div className="pt-3 border-t border-[#E2E8F0] space-y-1">
-                    <p className="text-xs font-semibold text-[#0F172A]">
-                      {care.escalationHeading}
-                    </p>
-                    <p className="text-xs text-[#475569] leading-relaxed whitespace-pre-line">
-                      {finalResult.escalationNote}
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              {/* Zero-PII Shareable Triage Summary Card */}
-              <section
-                id="triage-summary-print"
-                aria-label={t.triage.summary.title}
-                className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden"
-              >
-                <div className="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold text-[#0F172A]">
-                      {t.triage.summary.title}
-                    </h3>
-                    <p className="text-[11px] text-[#64748B]">
-                      {t.triage.summary.subtitle}
-                    </p>
-                  </div>
-                  <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
-                </div>
-
-                <dl className="divide-y divide-[#E2E8F0] text-xs px-4">
-                  <div className="py-2.5 flex items-center justify-between gap-3">
-                    <dt className="text-[#64748B]">
-                      {t.triage.summary.timestampLabel}
-                    </dt>
-                    <dd className="font-mono text-[#0F172A] text-right">
-                      {formattedTimestamp}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 flex items-center justify-between gap-3">
-                    <dt className="text-[#64748B]">
-                      {t.triage.summary.tierLabel}
-                    </dt>
-                    <dd className="font-semibold text-[#0F172A] text-right">
-                      {finalResult.urgency}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 flex items-center justify-between gap-3">
-                    <dt className="text-[#64748B]">
-                      {t.triage.summary.ageLabel}
-                    </dt>
-                    <dd className="text-[#0F172A] text-right">
-                      {selectedAgeLabel ?? t.triage.summary.none}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 flex items-center justify-between gap-3">
-                    <dt className="text-[#64748B]">
-                      {t.triage.summary.userTypeLabel}
-                    </dt>
-                    <dd className="text-[#0F172A] text-right">
-                      {selectedUserTypeLabel ?? t.triage.summary.none}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 flex items-start justify-between gap-3">
-                    <dt className="text-[#64748B] shrink-0">
-                      {t.triage.summary.clustersLabel}
-                    </dt>
-                    <dd className="text-[#0F172A] text-right">
-                      {screenedClusterNames.length > 0
-                        ? screenedClusterNames.join(", ")
-                        : t.triage.summary.none}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 flex items-start justify-between gap-3">
-                    <dt className="text-[#64748B] shrink-0">
-                      {t.triage.summary.redFlagsLabel}
-                    </dt>
-                    <dd className="text-[#0F172A] text-right">
-                      {flaggedRedFlagNames.length > 0
-                        ? `${flaggedRedFlagNames.length} (${flaggedRedFlagNames.join(", ")})`
-                        : t.triage.summary.none}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 space-y-1">
-                    <dt className="text-[#64748B]">
-                      {t.triage.summary.actionLabel}
-                    </dt>
-                    <dd className="text-[#475569] leading-relaxed">
-                      {finalResult.defaultAction}
-                    </dd>
-                  </div>
-                </dl>
-
-                <div className="px-4 py-2.5 bg-[#F8FAFC] border-t border-[#E2E8F0] space-y-1">
-                  <p className="text-[11px] font-mono text-[#475569]">
-                    {t.triage.summary.raNotice}
-                  </p>
-                  <p className="text-[11px] font-mono text-[#64748B]">
-                    {wasLoggedOffline
-                      ? t.triage.summary.outboxQueuedNote
-                      : t.triage.summary.outboxSyncedNote}
-                  </p>
-                </div>
-
-                {/* Copy & Print/PDF actions */}
-                <div className="no-print p-3 border-t border-[#E2E8F0] grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopySummary()}
-                    className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                  >
-                    {copied ? (
-                      <Check className="w-4 h-4 text-[#15803D]" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-[#0F766E]" />
+                  <div className="bg-white p-5 space-y-4">
+                    {/* Immediate Emergency 1-tap Call CTA for Red Tier */}
+                    {tier === "red" && (
+                      <div className="no-print space-y-2.5">
+                        <a
+                          href={`tel:${NATIONAL_EMERGENCY_NUMBER}`}
+                          className="w-full min-h-[52px] px-4 py-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors duration-150"
+                        >
+                          <Phone className="w-5 h-5" aria-hidden="true" />
+                          <span>{care.call911Cta}</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={onEmergency}
+                          className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] font-semibold text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
+                        >
+                          <Phone className="w-4 h-4" aria-hidden="true" />
+                          <span>{care.openHotlinesCta}</span>
+                        </button>
+                      </div>
                     )}
-                    <span>
-                      {copied ? t.common.copied : t.common.copySummary}
-                    </span>
-                  </button>
 
+                    {/* Amber Tier 1-tap Health Station Contacts CTA */}
+                    {tier === "amber" && onContacts && (
+                      <div className="no-print">
+                        <button
+                          type="button"
+                          onClick={onContacts}
+                          className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
+                        >
+                          <MapPin className="w-4 h-4" aria-hidden="true" />
+                          <span>{care.viewStationsCta}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Clinical guidance from active triage protocol */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold text-[#0F172A]">
+                          {care.whatToDo}
+                        </h3>
+                        {finalResult.timeframe && (
+                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]">
+                            {finalResult.timeframe}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-line">
+                        {finalResult.defaultAction}
+                      </p>
+                    </div>
+
+                    {/* Green Tier Do / Avoid Self-Care Checklist + Direct Contacts CTA */}
+                    {tier === "green" && (
+                      <div className="grid grid-cols-1 gap-3 pt-3 border-t border-[#E2E8F0]">
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold text-[#15803D]">
+                            {care.doHeading}
+                          </p>
+                          <ul className="space-y-1.5">
+                            {care.homeCareDos.map((item) => (
+                              <li
+                                key={item}
+                                className="flex items-start gap-2 text-xs text-[#475569] leading-relaxed"
+                              >
+                                <Check
+                                  className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5"
+                                  aria-hidden="true"
+                                />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
+                          <p className="text-xs font-semibold text-[#B91C1C]">
+                            {care.dontHeading}
+                          </p>
+                          <ul className="space-y-1.5">
+                            {care.homeCareDonts.map((item) => (
+                              <li
+                                key={item}
+                                className="flex items-start gap-2 text-xs text-[#475569] leading-relaxed"
+                              >
+                                <X
+                                  className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5"
+                                  aria-hidden="true"
+                                />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        {onContacts && (
+                          <div className="no-print pt-2">
+                            <button
+                              type="button"
+                              onClick={onContacts}
+                              className="w-full min-h-[48px] px-4 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F766E] font-semibold text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
+                            >
+                              <MapPin className="w-4 h-4" aria-hidden="true" />
+                              <span>{care.viewLocalContactsCta}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Checked Red Flags */}
+                    {flaggedRedFlagNames.length > 0 && (
+                      <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2">
+                        <p className="text-xs font-semibold text-[#B91C1C]">
+                          {care.redFlagsDetected}
+                        </p>
+                        <ul className="space-y-1.5">
+                          {flaggedRedFlagNames.map((symptom) => (
+                            <li
+                              key={symptom}
+                              className="flex items-start gap-2 text-xs text-[#991B1B]"
+                            >
+                              <XCircle
+                                className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5"
+                                aria-hidden="true"
+                              />
+                              <span>{symptom}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Escalation Warning Strip */}
+                    <div className="pt-3 border-t border-[#E2E8F0] space-y-1">
+                      <p className="text-xs font-semibold text-[#0F172A]">
+                        {care.escalationHeading}
+                      </p>
+                      <p className="text-xs text-[#475569] leading-relaxed whitespace-pre-line">
+                        {finalResult.escalationNote}
+                      </p>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Anonymous Shareable Health Summary Card */}
+                <section
+                  id="triage-summary-print"
+                  aria-label={t.triage.summary.title}
+                  className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden"
+                >
+                  <div className="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-[#0F172A]">
+                        {t.triage.summary.title}
+                      </h3>
+                      <p className="text-xs text-[#64748B]">
+                        {t.triage.summary.subtitle}
+                      </p>
+                    </div>
+                    <ShieldCheck
+                      className="w-4 h-4 text-[#0F766E] shrink-0"
+                      aria-hidden="true"
+                    />
+                  </div>
+
+                  <dl className="divide-y divide-[#E2E8F0] text-xs px-4">
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-[#64748B]">
+                        {t.triage.summary.timestampLabel}
+                      </dt>
+                      <dd className="font-mono text-[#0F172A] text-right">
+                        {formattedTimestamp}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-[#64748B]">
+                        {t.triage.summary.tierLabel}
+                      </dt>
+                      <dd className="font-semibold text-[#0F172A] text-right">
+                        {localizeUrgencyLabel(
+                          finalResult.urgency as Urgency,
+                          lang,
+                        )}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-[#64748B]">
+                        {t.triage.summary.ageLabel}
+                      </dt>
+                      <dd className="text-[#0F172A] text-right">
+                        {selectedAgeLabel ?? t.triage.summary.none}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-[#64748B]">
+                        {t.triage.summary.userTypeLabel}
+                      </dt>
+                      <dd className="text-[#0F172A] text-right">
+                        {selectedUserTypeLabel ?? t.triage.summary.none}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-start justify-between gap-3">
+                      <dt className="text-[#64748B] shrink-0">
+                        {t.triage.summary.clustersLabel}
+                      </dt>
+                      <dd className="text-[#0F172A] text-right">
+                        {screenedClusterNames.length > 0
+                          ? screenedClusterNames.join(", ")
+                          : t.triage.summary.none}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-start justify-between gap-3">
+                      <dt className="text-[#64748B] shrink-0">
+                        {t.triage.summary.redFlagsLabel}
+                      </dt>
+                      <dd className="text-[#0F172A] text-right">
+                        {flaggedRedFlagNames.length > 0
+                          ? `${flaggedRedFlagNames.length} (${flaggedRedFlagNames.join(", ")})`
+                          : t.triage.summary.none}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 space-y-1">
+                      <dt className="text-[#64748B]">
+                        {t.triage.summary.actionLabel}
+                      </dt>
+                      <dd className="text-[#475569] leading-relaxed">
+                        {finalResult.defaultAction}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="px-4 py-2.5 bg-[#F8FAFC] border-t border-[#E2E8F0] space-y-1">
+                    <p className="text-xs font-sans text-[#475569]">
+                      {t.triage.summary.raNotice}
+                    </p>
+                    <p className="text-xs font-sans text-[#64748B]">
+                      {wasLoggedOffline
+                        ? t.triage.summary.outboxQueuedNote
+                        : t.triage.summary.outboxSyncedNote}
+                    </p>
+                  </div>
+
+                  {/* Copy & Print/PDF actions */}
+                  <div className="no-print p-3 border-t border-[#E2E8F0] grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySummary()}
+                      className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                    >
+                      {copied ? (
+                        <Check
+                          className="w-4 h-4 text-[#15803D]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy
+                          className="w-4 h-4 text-[#0F766E]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>
+                        {copied ? t.common.copied : t.common.copySummary}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                    >
+                      <Printer
+                        className="w-4 h-4 text-[#0F766E]"
+                        aria-hidden="true"
+                      />
+                      <span>{t.common.printPdf}</span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* Bottom Navigation Actions */}
+                <div className="no-print grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={restartTriage}
                     className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
                   >
-                    <Printer className="w-4 h-4 text-[#0F766E]" />
-                    <span>{t.common.printPdf}</span>
+                    <RotateCcw
+                      className="w-4 h-4 text-[#475569]"
+                      aria-hidden="true"
+                    />
+                    <span>{t.triage.startNew}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="min-h-[48px] px-3 rounded-lg bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                  >
+                    <Home
+                      className="w-4 h-4 text-[#475569]"
+                      aria-hidden="true"
+                    />
+                    <span>{t.triage.goHome}</span>
                   </button>
                 </div>
-              </section>
 
-              {/* Bottom Navigation Actions */}
-              <div className="no-print grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={restartTriage}
-                  className="min-h-[48px] px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4 text-[#475569]" />
-                  <span>{t.triage.startNew}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="min-h-[48px] px-3 rounded-lg bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                >
-                  <Home className="w-4 h-4 text-[#475569]" />
-                  <span>{t.triage.goHome}</span>
-                </button>
+                <MedicalDisclaimer compact />
               </div>
-
-              <MedicalDisclaimer compact />
-            </div>
-          );
-        })()}
+            );
+          })()}
       </div>
 
-      {/* Bottom Sticky Action Bar (Steps 1–4 only) */}
+      {/* Bottom Sticky Action Bar (Steps 1–4 only, safe-area padded) */}
       {step < 5 && (
-        <div className="no-print shrink-0 border-t border-[#E2E8F0] bg-white px-4 py-3">
+        <div className="no-print shrink-0 border-t border-[#E2E8F0] bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={handleNext}
@@ -1278,12 +1474,12 @@ export function TriageFlow({
                 ? "bg-[#DC2626] hover:bg-[#B91C1C] text-white cursor-pointer"
                 : canNext()
                   ? "bg-[#0F766E] hover:bg-[#115E59] text-white cursor-pointer"
-                  : "bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed"
+                  : "bg-[#E2E8F0] text-[#475569] cursor-not-allowed"
             }`}
           >
             {step === 3 && checkedFlags.size > 0 ? (
               <>
-                <AlertTriangle className="w-4 h-4" />
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
                 <span>{t.triage.viewEmergencyResult}</span>
               </>
             ) : step === 4 ? (
@@ -1291,7 +1487,7 @@ export function TriageFlow({
             ) : (
               <>
                 <span>{t.common.next}</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </>
             )}
           </button>

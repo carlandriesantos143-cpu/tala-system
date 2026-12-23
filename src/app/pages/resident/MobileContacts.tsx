@@ -11,11 +11,12 @@ import {
 } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
-import { db } from "../../services/localDB";
+import { db, type PersonalContact } from "../../services/localDB";
 import { SyncIndicator } from "../../components/shared/SyncIndicator";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   PERSONAL_CONTACT_LABELS,
+  removePersonalContactWithUndo,
   sanitizeDialNumber,
   validatePersonalContactInput,
   type PersonalContactLabel,
@@ -50,6 +51,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
     useState<PersonalContactLabel>("Health Center");
   const [formError, setFormError] = useState<string | null>(null);
   const [savingLocal, setSavingLocal] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const contacts: Contact[] = useMemo(
     () =>
@@ -116,7 +118,9 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
       localLabel,
     );
     if (!validation.valid || !validation.cleaned) {
-      setFormError(validation.error || "Please check the contact details.");
+      setFormError(
+        validation.error || t.contacts.localContacts.validationFallback,
+      );
       return;
     }
 
@@ -135,19 +139,37 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
       toast.success(t.contacts.localContacts.savedToast);
     } catch (err) {
       console.error("[TALA Local Contacts] Failed to save:", err);
-      setFormError("Could not save contact on this device.");
+      setFormError(t.contacts.localContacts.saveError);
     } finally {
       setSavingLocal(false);
     }
   };
 
-  const handleDeletePersonalContact = async (id?: number) => {
-    if (id === undefined) return;
+  const handleConfirmDeletePersonalContact = async (item: PersonalContact) => {
+    if (item.id === undefined) return;
     try {
-      await db.personalContacts.delete(id);
-      toast.success(t.contacts.localContacts.deletedToast);
+      const { deleted, restore } = await removePersonalContactWithUndo(
+        db.personalContacts,
+        item,
+      );
+      setConfirmDeleteId(null);
+      if (!deleted) return;
+      toast.success(t.contacts.localContacts.deletedToast, {
+        duration: 5000,
+        action: {
+          label: t.common.undo,
+          onClick: () => {
+            void restore().then((didRestore) => {
+              if (didRestore) {
+                toast.success(t.contacts.localContacts.restoredToast);
+              }
+            });
+          },
+        },
+      });
     } catch (err) {
       console.error("[TALA Local Contacts] Failed to delete:", err);
+      setConfirmDeleteId(null);
     }
   };
 
@@ -161,34 +183,38 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
             onClick={onBack}
             className="min-w-[48px] min-h-[48px] -ml-2 flex items-center justify-center rounded-lg hover:bg-[#F8FAFC] text-[#0F172A] cursor-pointer"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
           </button>
           <h1 className="text-base font-bold text-[#0F172A]">
             {t.contacts.headerTitle}
           </h1>
         </div>
 
-        <div className="relative">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <search className="relative block">
+          <Search
+            className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
-            type="text"
+            type="search"
             inputMode="search"
+            aria-label={t.contacts.searchLabel}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t.contacts.searchPlaceholder}
-            className="w-full min-h-[48px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg pl-10 pr-11 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15 transition-colors duration-150"
+            className="w-full min-h-[48px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg pl-10 pr-12 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] transition-colors duration-150"
           />
           {searchQuery && (
             <button
               type="button"
               aria-label="Clear search"
               onClick={() => setSearchQuery("")}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+              className="min-w-[48px] min-h-[48px] flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] rounded-lg cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
-        </div>
+        </search>
       </div>
 
       <div className="flex-1 px-4 py-4 space-y-6">
@@ -211,8 +237,11 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[#64748B] mt-0.5 flex items-center gap-1.5">
-                <Lock className="w-3 h-3 text-[#0F766E] shrink-0" aria-hidden="true" />
+              <p className="text-xs text-[#64748B] mt-0.5 flex items-center gap-1.5">
+                <Lock
+                  className="w-3 h-3 text-[#0F766E] shrink-0"
+                  aria-hidden="true"
+                />
                 <span>{t.contacts.localContacts.privacyNote}</span>
               </p>
             </div>
@@ -223,7 +252,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                 setShowAddForm((prev) => !prev);
                 setFormError(null);
               }}
-              className={`min-h-[44px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 cursor-pointer ${
+              className={`min-h-[48px] min-w-[48px] px-3.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150 cursor-pointer ${
                 showAddForm
                   ? "bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0F172A]"
                   : "bg-[#0F766E] border-[#0F766E] text-white hover:bg-[#115E59]"
@@ -231,12 +260,12 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
             >
               {showAddForm ? (
                 <>
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t.contacts.localContacts.closeForm}</span>
                 </>
               ) : (
                 <>
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t.contacts.localContacts.addButton}</span>
                 </>
               )}
@@ -258,6 +287,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                 <input
                   id="local-contact-name"
                   type="text"
+                  autoComplete="name"
                   maxLength={80}
                   value={localName}
                   onChange={(e) => {
@@ -265,7 +295,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                     setFormError(null);
                   }}
                   placeholder={t.contacts.localContacts.namePlaceholder}
-                  className="w-full min-h-[48px] px-3.5 rounded-lg bg-white border border-[#E2E8F0] text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15"
+                  className="w-full min-h-[48px] px-3.5 rounded-lg bg-white border border-[#CBD5E1] text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
                 />
               </div>
 
@@ -280,13 +310,14 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                   id="local-contact-phone"
                   type="tel"
                   inputMode="tel"
+                  autoComplete="tel"
                   value={localPhone}
                   onChange={(e) => {
                     setLocalPhone(e.target.value);
                     setFormError(null);
                   }}
                   placeholder={t.contacts.localContacts.phonePlaceholder}
-                  className="w-full min-h-[48px] px-3.5 rounded-lg bg-white border border-[#E2E8F0] text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15"
+                  className="w-full min-h-[48px] px-3.5 rounded-lg bg-white border border-[#CBD5E1] text-sm font-mono text-[#0F172A] placeholder:font-sans placeholder:text-[#64748B] focus:border-[#0F766E]"
                 />
               </div>
 
@@ -303,7 +334,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                         type="button"
                         onClick={() => setLocalLabel(option)}
                         aria-pressed={selected}
-                        className={`min-h-[44px] px-3 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                        className={`min-h-[48px] px-3.5 rounded-lg border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
                           selected
                             ? "bg-[#0F766E] text-white border-[#0F766E]"
                             : "bg-white text-[#475569] border-[#E2E8F0] hover:border-[#94A3B8]"
@@ -317,7 +348,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
               </div>
 
               {formError && (
-                <p role="alert" className="text-xs font-medium text-[#DC2626]">
+                <p role="alert" className="text-xs font-medium text-[#B91C1C]">
                   {formError}
                 </p>
               )}
@@ -336,43 +367,83 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
             <div className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
               {filteredPersonal.map((item) => {
                 const dialNumber = sanitizeDialNumber(item.phone);
+                const isConfirming =
+                  item.id !== undefined && confirmDeleteId === item.id;
+
                 return (
                   <div
                     key={item.id ?? `${item.name}-${item.createdAt}`}
-                    className="py-3 flex items-center justify-between gap-2.5"
+                    className="py-3.5 space-y-2.5"
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-sm font-semibold text-[#0F172A] truncate">
-                          {item.name}
-                        </h3>
-                        <span className="px-1.5 py-0.5 rounded bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] text-[10px] font-semibold">
-                          {t.contacts.localContacts.labelNames[item.label]}
-                        </span>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="text-sm font-semibold text-[#0F172A] truncate">
+                            {item.name}
+                          </h3>
+                          <span className="px-1.5 py-0.5 rounded bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] text-[10px] font-semibold">
+                            {t.contacts.localContacts.labelNames[item.label]}
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono font-semibold text-[#0F172A]">
+                          {item.phone}
+                        </p>
                       </div>
-                      <p className="text-xs font-mono font-semibold text-[#0F172A]">
-                        {item.phone}
-                      </p>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Primary 1-tap Call CTA isolated from destructive controls */}
                       <a
                         href={`tel:${dialNumber}`}
                         aria-label={`${t.common.callNow} ${item.name}`}
-                        className="min-w-[48px] min-h-[48px] px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150"
+                        className="min-w-[84px] min-h-[48px] px-4 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors duration-150"
                       >
-                        <Phone className="w-4 h-4 shrink-0" />
+                        <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>{t.common.callNow}</span>
                       </a>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeletePersonalContact(item.id)}
-                        aria-label={`${t.contacts.localContacts.deleteAriaPrefix} ${item.name}`}
-                        className="min-w-[48px] min-h-[48px] rounded-lg border border-[#E2E8F0] text-[#64748B] hover:text-[#DC2626] hover:border-[#FECACA] hover:bg-[#FEF2F2] flex items-center justify-center transition-colors duration-150 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
                     </div>
+
+                    {/* Separated safe delete control with 2-step inline confirmation */}
+                    {isConfirming ? (
+                      <div
+                        role="alert"
+                        className="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span className="text-xs font-semibold text-[#991B1B] px-1">
+                          {t.contacts.localContacts.confirmDeletePrompt}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[48px] min-w-[72px] px-3 rounded-lg bg-white border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            {t.common.cancel}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleConfirmDeletePersonalContact(item)
+                            }
+                            className="min-h-[48px] min-w-[72px] px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold cursor-pointer"
+                          >
+                            {t.common.confirm}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex justify-start">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            item.id !== undefined && setConfirmDeleteId(item.id)
+                          }
+                          aria-label={`${t.contacts.localContacts.deleteAriaPrefix} ${item.name}`}
+                          className="min-h-[48px] min-w-[48px] px-2 -ml-2 -my-1.5 rounded-lg text-xs font-medium text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.common.remove}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -395,15 +466,16 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
             {t.contacts.nationwideHeading}
           </h2>
 
-          <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 hide-scrollbar">
+          <div className="flex flex-wrap gap-2">
             {contactTypes.map((type) => {
               const active = selectedType === type;
               return (
                 <button
                   key={type}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedType(type)}
-                  className={`min-h-[44px] px-3.5 rounded-lg whitespace-nowrap text-xs font-semibold border transition-colors duration-150 cursor-pointer ${
+                  className={`min-h-[48px] min-w-[48px] px-3.5 rounded-lg whitespace-nowrap text-xs font-semibold border transition-colors duration-150 cursor-pointer ${
                     active
                       ? "bg-[#0F766E] text-white border-[#0F766E]"
                       : "bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:border-[#94A3B8]"
@@ -434,7 +506,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
                             isEmergency
-                              ? "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]"
+                              ? "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
                               : "bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]"
                           }`}
                         >
@@ -453,8 +525,11 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                         <span className="font-mono font-semibold text-[#0F172A]">
                           {contact.phone}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
-                          <MapPin className="w-3 h-3 shrink-0" />
+                        <span className="inline-flex items-center gap-1 text-xs text-[#64748B]">
+                          <MapPin
+                            className="w-3 h-3 shrink-0"
+                            aria-hidden="true"
+                          />
                           {contact.location}
                         </span>
                       </div>
@@ -469,7 +544,7 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
                           : "bg-[#0F766E] hover:bg-[#115E59]"
                       }`}
                     >
-                      <Phone className="w-4 h-4 shrink-0" />
+                      <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>{t.common.callNow}</span>
                     </a>
                   </div>
@@ -478,7 +553,10 @@ export function MobileContacts({ onBack }: MobileContactsProps) {
             </div>
           ) : (
             <div className="text-center py-10 space-y-1.5">
-              <Phone className="w-8 h-8 text-[#94A3B8] mx-auto" />
+              <Phone
+                className="w-8 h-8 text-[#64748B] mx-auto"
+                aria-hidden="true"
+              />
               <p className="text-sm font-medium text-[#0F172A]">
                 {t.contacts.noContactsTitle}
               </p>

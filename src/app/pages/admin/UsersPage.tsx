@@ -8,13 +8,13 @@ import {
   Loader2,
   RefreshCw,
   AlertTriangle,
-  X,
   Plus,
   Edit2,
   KeyRound,
   Eye,
   EyeOff,
   Wand2,
+  Search,
 } from "lucide-react";
 import { supabase } from "@/app/utils/supabase/client";
 import { useAuth } from "@/app/context/AuthContext";
@@ -25,6 +25,7 @@ import {
   normalizeUserRole,
   type UserRole,
 } from "@/app/utils/permissions";
+import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 import { toast } from "sonner";
 
 interface StaffRow {
@@ -287,6 +288,10 @@ export function UsersPage() {
   const { user, role, isDemoMode } = useAuth();
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filterRole, setFilterRole] = useState<"All" | UserRole>("All");
+  const [filterStatus, setFilterStatus] = useState<"All" | "Active" | "Deactivated">("All");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
@@ -315,8 +320,10 @@ export function UsersPage() {
   const [resetError, setResetError] = useState<string | null>(null);
   const [resettingPassword, setResettingPassword] = useState(false);
 
-  const fetchStaff = async () => {
-    setLoading(true);
+  const fetchStaff = async (options?: { background?: boolean }) => {
+    const isBg = options?.background === true;
+    if (isBg) setRefreshing(true);
+    else setLoading(true);
     try {
       if (isDemoMode) {
         setStaff(
@@ -357,7 +364,8 @@ export function UsersPage() {
       console.error("[TALA Users] Load failed:", err);
       toast.error(msg);
     } finally {
-      setLoading(false);
+      if (isBg) setRefreshing(false);
+      else setLoading(false);
     }
   };
 
@@ -374,6 +382,20 @@ export function UsersPage() {
     () => staff.filter((s) => s.is_active).length,
     [staff],
   );
+
+  const filteredStaff = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return staff.filter((member) => {
+      if (filterRole !== "All" && member.role !== filterRole) return false;
+      if (filterStatus === "Active" && !member.is_active) return false;
+      if (filterStatus === "Deactivated" && member.is_active) return false;
+      if (!q) return true;
+      return (
+        member.full_name.toLowerCase().includes(q) ||
+        member.email.toLowerCase().includes(q)
+      );
+    });
+  }, [staff, search, filterRole, filterStatus]);
 
   // ── Add Staff ─────────────────────────────────────────────────────────────
   const openAddModal = () => {
@@ -416,7 +438,7 @@ export function UsersPage() {
           { full_name: fullName, email, role: addForm.role },
           { id: user.id, email: user.email, role: user.role },
         );
-        await fetchStaff();
+        await fetchStaff({ background: true });
         setShowAddModal(false);
         toast.success(`Added ${fullName} in Demo Sandbox.`);
         return;
@@ -440,7 +462,7 @@ export function UsersPage() {
         return;
       }
 
-      await fetchStaff();
+      await fetchStaff({ background: true });
       setShowAddModal(false);
       toast.success(`Staff account created for ${fullName}.`);
     } catch (err: unknown) {
@@ -485,7 +507,7 @@ export function UsersPage() {
           `Updated display name for ${editingMember.email} to "${trimmed}"`,
           { email: editingMember.email, full_name: trimmed },
         );
-        await fetchStaff();
+        await fetchStaff({ background: true });
         if (editingMember.id === user.id) {
           window.dispatchEvent(new Event("profileUpdated"));
         }
@@ -507,7 +529,7 @@ export function UsersPage() {
         );
       }
 
-      await fetchStaff();
+      await fetchStaff({ background: true });
       if (editingMember.id === user.id) {
         window.dispatchEvent(new Event("profileUpdated"));
       }
@@ -549,7 +571,7 @@ export function UsersPage() {
           email: user.email,
           role: user.role,
         });
-        await fetchStaff();
+        await fetchStaff({ background: true });
         setResetTarget(null);
         toast.success(
           `Password reset simulated for ${resetTarget.full_name} in Demo Sandbox.`,
@@ -653,7 +675,7 @@ export function UsersPage() {
             new_is_active: nextActive,
           },
         );
-        await fetchStaff();
+        await fetchStaff({ background: true });
         toast.success("Staff account updated in Demo Sandbox.");
         setPendingAction(null);
         return;
@@ -669,7 +691,7 @@ export function UsersPage() {
         });
 
         if (edgeRes.ok) {
-          await fetchStaff();
+          await fetchStaff({ background: true });
           toast.success(
             nextActive
               ? `${target.full_name} reactivated.`
@@ -700,7 +722,7 @@ export function UsersPage() {
           );
         }
 
-        await fetchStaff();
+        await fetchStaff({ background: true });
         toast.warning(
           `Database status updated for ${target.full_name}, but Auth-layer session revocation requires deploying the 'admin-staff-manage' Edge Function.`,
         );
@@ -721,7 +743,7 @@ export function UsersPage() {
         );
       }
 
-      await fetchStaff();
+      await fetchStaff({ background: true });
       toast.success("Staff permissions updated.");
       setPendingAction(null);
     } catch (err: unknown) {
@@ -737,7 +759,7 @@ export function UsersPage() {
   };
 
   return (
-    <div className="p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 overflow-auto h-full bg-[#F8FAFC]">
       {/* Header & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#E2E8F0]">
         <div>
@@ -750,23 +772,23 @@ export function UsersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => void fetchStaff()}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-semibold transition-colors duration-150 cursor-pointer disabled:opacity-50"
+            onClick={() => void fetchStaff({ background: true })}
+            disabled={loading || refreshing}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-semibold transition-colors duration-150 cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
           </button>
 
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition-colors duration-150 cursor-pointer"
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition-colors duration-150 cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Add Staff
           </button>
         </div>
@@ -775,7 +797,7 @@ export function UsersPage() {
       {/* Inline Metric Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 bg-white border border-[#E2E8F0] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]">
         <div className="p-4 flex items-center gap-3">
-          <Users className="w-5 h-5 text-[#0F766E] shrink-0" />
+          <Users className="w-5 h-5 text-[#0F766E] shrink-0" aria-hidden="true" />
           <div>
             <p className="text-xs text-[#64748B]">Total Staff Accounts</p>
             <p className="text-xl font-bold font-mono text-[#0F172A]">
@@ -784,7 +806,7 @@ export function UsersPage() {
           </div>
         </div>
         <div className="p-4 flex items-center gap-3">
-          <ShieldCheck className="w-5 h-5 text-[#0F766E] shrink-0" />
+          <ShieldCheck className="w-5 h-5 text-[#0F766E] shrink-0" aria-hidden="true" />
           <div>
             <p className="text-xs text-[#64748B]">Active Super Admins</p>
             <p className="text-xl font-bold font-mono text-[#0F172A]">
@@ -793,7 +815,7 @@ export function UsersPage() {
           </div>
         </div>
         <div className="p-4 flex items-center gap-3">
-          <UserCheck className="w-5 h-5 text-[#15803D] shrink-0" />
+          <UserCheck className="w-5 h-5 text-[#15803D] shrink-0" aria-hidden="true" />
           <div>
             <p className="text-xs text-[#64748B]">Active Staff / Deactivated</p>
             <p className="text-xl font-bold font-mono text-[#0F172A]">
@@ -806,25 +828,91 @@ export function UsersPage() {
         </div>
       </div>
 
+      {/* Search & Filters Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <search className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+          <div className="relative flex-1 sm:flex-none sm:w-72 min-w-[200px]">
+            <label htmlFor="users-search" className="sr-only">
+              Search staff by name or email
+            </label>
+            <Search
+              className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="users-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name or email..."
+              className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+
+          <label htmlFor="users-filter-role" className="sr-only">
+            Filter by role
+          </label>
+          <select
+            id="users-filter-role"
+            value={filterRole}
+            onChange={(e) => setFilterRole(e.target.value as "All" | UserRole)}
+            className="min-h-[44px] px-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+          >
+            <option value="All">All Roles</option>
+            <option value="super_admin">Super Admin</option>
+            <option value="health_staff">Health Staff</option>
+          </select>
+
+          <label htmlFor="users-filter-status" className="sr-only">
+            Filter by account status
+          </label>
+          <select
+            id="users-filter-status"
+            value={filterStatus}
+            onChange={(e) =>
+              setFilterStatus(
+                e.target.value as "All" | "Active" | "Deactivated",
+              )
+            }
+            className="min-h-[44px] px-4 py-2 bg-white border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Deactivated">Deactivated</option>
+          </select>
+        </search>
+
+        <span className="text-xs font-mono text-[#64748B]">
+          Showing {filteredStaff.length} of {staff.length} account
+          {staff.length === 1 ? "" : "s"}
+        </span>
+      </div>
+
       {/* Staff Table */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div
+          className="overflow-x-auto"
+          role="region"
+          aria-label="Staff directory table"
+          tabIndex={0}
+        >
+          <table className="w-full min-w-[780px] text-left border-collapse">
+            <caption className="sr-only">Staff accounts and role governance</caption>
             <thead>
               <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0]">
-                <th className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
                   Staff Member
                 </th>
-                <th className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
                   Role
                 </th>
-                <th className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
                   Status
                 </th>
-                <th className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
+                <th scope="col" className="px-5 py-3.5 text-xs font-semibold text-[#475569]">
                   Last Updated
                 </th>
-                <th className="px-5 py-3.5 text-xs font-semibold text-[#475569] text-right">
+                <th scope="col" className="px-5 py-3.5 text-xs font-semibold text-[#475569] text-right">
                   Actions
                 </th>
               </tr>
@@ -834,22 +922,24 @@ export function UsersPage() {
                 <tr>
                   <td colSpan={5} className="px-5 py-12 text-center">
                     <div className="inline-flex items-center gap-2 text-sm text-[#475569]">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" aria-hidden="true" />
                       Loading staff directory...
                     </div>
                   </td>
                 </tr>
-              ) : staff.length === 0 ? (
+              ) : filteredStaff.length === 0 ? (
                 <tr>
                   <td
                     colSpan={5}
                     className="px-5 py-12 text-center text-sm text-[#64748B]"
                   >
-                    No staff accounts found.
+                    {staff.length === 0
+                      ? "No staff accounts found."
+                      : "No staff accounts match your filters."}
                   </td>
                 </tr>
               ) : (
-                staff.map((member) => {
+                filteredStaff.map((member) => {
                   const isSelf = member.id === user?.id;
                   const nextRole: UserRole =
                     member.role === "super_admin"
@@ -922,19 +1012,20 @@ export function UsersPage() {
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border ${
                             member.is_active
                               ? "bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]"
-                              : "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]"
+                              : "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]"
                           }`}
                         >
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${
-                              member.is_active ? "bg-[#15803D]" : "bg-[#DC2626]"
+                              member.is_active ? "bg-[#15803D]" : "bg-[#B91C1C]"
                             }`}
+                            aria-hidden="true"
                           />
                           {member.is_active ? "Active" : "Deactivated"}
                         </span>
                       </td>
 
-                      <td className="px-5 py-4 text-xs font-mono text-[#64748B]">
+                      <td className="px-5 py-4 text-xs font-mono text-[#64748B] whitespace-nowrap">
                         {formatDateTime(member.updated_at)}
                       </td>
 
@@ -944,9 +1035,9 @@ export function UsersPage() {
                             type="button"
                             onClick={() => openEditNameModal(member)}
                             title="Edit display name"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#475569] hover:text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#475569] hover:text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer"
                           >
-                            <Edit2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                            <Edit2 className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
                             Edit Name
                           </button>
 
@@ -954,9 +1045,9 @@ export function UsersPage() {
                             type="button"
                             onClick={() => openResetPasswordModal(member)}
                             title="Set temporary password"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#475569] hover:text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#475569] hover:text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer"
                           >
-                            <KeyRound className="w-3.5 h-3.5 text-[#D97706]" />
+                            <KeyRound className="w-3.5 h-3.5 text-[#B45309]" aria-hidden="true" />
                             Reset Password
                           </button>
 
@@ -971,9 +1062,9 @@ export function UsersPage() {
                             onClick={() =>
                               requestChange(member, nextRole, member.is_active)
                             }
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F172A] text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                           >
-                            <ArrowLeftRight className="w-3.5 h-3.5 text-[#0F766E]" />
+                            <ArrowLeftRight className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
                             Make {getRoleLabel(nextRole)}
                           </button>
 
@@ -990,20 +1081,20 @@ export function UsersPage() {
                             onClick={() =>
                               requestChange(member, member.role, !member.is_active)
                             }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                               member.is_active
-                                ? "bg-[#FEF2F2] border-[#FECACA] text-[#DC2626] hover:bg-[#FEE2E2]"
+                                ? "bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C] hover:bg-[#FEE2E2]"
                                 : "bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]"
                             }`}
                           >
                             {member.is_active ? (
                               <>
-                                <UserX className="w-3.5 h-3.5" />
+                                <UserX className="w-3.5 h-3.5" aria-hidden="true" />
                                 Deactivate
                               </>
                             ) : (
                               <>
-                                <UserCheck className="w-3.5 h-3.5" />
+                                <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
                                 Reactivate
                               </>
                             )}
@@ -1020,442 +1111,347 @@ export function UsersPage() {
       </div>
 
       {/* Add Staff Modal */}
-      {showAddModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
-          onClick={() => !creatingStaff && setShowAddModal(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="add-staff-modal-title"
-            className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
-              <div>
-                <h4
-                  id="add-staff-modal-title"
-                  className="text-base font-semibold text-[#0F172A]"
-                >
-                  Add Staff Account
-                </h4>
-                <p className="text-xs text-[#64748B] mt-0.5">
-                  Create a new Health Staff or Super Admin account.
-                </p>
-              </div>
+      <AccessibleModal
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        preventClose={creatingStaff}
+        title="Add Staff Account"
+        description="Create a new Health Staff or Super Admin account."
+        maxWidthClassName="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={creatingStaff}
+              onClick={() => setShowAddModal(false)}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={creatingStaff}
+              onClick={() => void handleCreateStaff()}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {creatingStaff && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              {creatingStaff ? "Creating..." : "Create Staff Account"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="add-staff-name"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Full Name
+            </label>
+            <input
+              id="add-staff-name"
+              type="text"
+              autoComplete="name"
+              value={addForm.full_name}
+              onChange={(e) =>
+                setAddForm({ ...addForm, full_name: e.target.value })
+              }
+              placeholder="e.g. Nurse Clara Mendoza"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="add-staff-email"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Email Address
+            </label>
+            <input
+              id="add-staff-email"
+              type="email"
+              autoComplete="email"
+              value={addForm.email}
+              onChange={(e) =>
+                setAddForm({ ...addForm, email: e.target.value })
+              }
+              placeholder="staff@tala-health.org"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="add-staff-password"
+                className="block text-xs font-medium text-[#475569]"
+              >
+                Temporary Password (min. 8 characters)
+              </label>
               <button
                 type="button"
-                disabled={creatingStaff}
-                onClick={() => setShowAddModal(false)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F8FAFC] cursor-pointer disabled:opacity-50"
+                onClick={() => {
+                  setAddForm({ ...addForm, password: generateTempPassword() });
+                  setShowAddPassword(true);
+                }}
+                className="inline-flex items-center gap-1 min-h-[44px] px-2 -mr-2 text-xs font-medium text-[#0F766E] hover:text-[#115E59] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Generate
               </button>
             </div>
-
-            <div className="space-y-4">
-              <div>
-                <label
-                  htmlFor="add-staff-name"
-                  className="block text-xs font-medium text-[#475569] mb-1.5"
-                >
-                  Full Name
-                </label>
-                <input
-                  id="add-staff-name"
-                  type="text"
-                  value={addForm.full_name}
-                  onChange={(e) =>
-                    setAddForm({ ...addForm, full_name: e.target.value })
-                  }
-                  placeholder="e.g. Nurse Clara Mendoza"
-                  className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="add-staff-email"
-                  className="block text-xs font-medium text-[#475569] mb-1.5"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="add-staff-email"
-                  type="email"
-                  value={addForm.email}
-                  onChange={(e) =>
-                    setAddForm({ ...addForm, email: e.target.value })
-                  }
-                  placeholder="staff@tala-health.org"
-                  className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="add-staff-password"
-                    className="block text-xs font-medium text-[#475569]"
-                  >
-                    Temporary Password (min. 8 characters)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddForm({ ...addForm, password: generateTempPassword() });
-                      setShowAddPassword(true);
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#0F766E] hover:text-[#115E59] cursor-pointer"
-                  >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    Generate
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    id="add-staff-password"
-                    type={showAddPassword ? "text" : "password"}
-                    value={addForm.password}
-                    onChange={(e) =>
-                      setAddForm({ ...addForm, password: e.target.value })
-                    }
-                    placeholder="Enter or generate password"
-                    className="w-full px-3.5 py-2.5 pr-10 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm font-mono text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAddPassword((v) => !v)}
-                    aria-label={showAddPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] cursor-pointer"
-                  >
-                    {showAddPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="add-staff-role"
-                  className="block text-xs font-medium text-[#475569] mb-1.5"
-                >
-                  Role
-                </label>
-                <select
-                  id="add-staff-role"
-                  value={addForm.role}
-                  onChange={(e) =>
-                    setAddForm({ ...addForm, role: e.target.value as UserRole })
-                  }
-                  className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] cursor-pointer"
-                >
-                  <option value="health_staff">Health Staff</option>
-                  <option value="super_admin">Super Admin</option>
-                </select>
-              </div>
-
-              {addError && (
-                <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#DC2626] leading-relaxed">
-                  {addError}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
+            <div className="relative">
+              <input
+                id="add-staff-password"
+                type={showAddPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={addForm.password}
+                onChange={(e) =>
+                  setAddForm({ ...addForm, password: e.target.value })
+                }
+                placeholder="Enter or generate password"
+                className="w-full min-h-[44px] px-3.5 py-2 pr-12 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm font-mono text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
               <button
                 type="button"
-                disabled={creatingStaff}
-                onClick={() => setShowAddModal(false)}
-                className="px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
+                onClick={() => setShowAddPassword((v) => !v)}
+                aria-label={showAddPassword ? "Hide password" : "Show password"}
+                aria-pressed={showAddPassword}
+                className="absolute right-0 inset-y-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#64748B] hover:text-[#0F172A] cursor-pointer rounded-r-lg"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={creatingStaff}
-                onClick={() => void handleCreateStaff()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {creatingStaff && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {creatingStaff ? "Creating..." : "Create Staff Account"}
+                {showAddPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
               </button>
             </div>
           </div>
+
+          <div>
+            <label
+              htmlFor="add-staff-role"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Role
+            </label>
+            <select
+              id="add-staff-role"
+              value={addForm.role}
+              onChange={(e) =>
+                setAddForm({ ...addForm, role: e.target.value as UserRole })
+              }
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] cursor-pointer"
+            >
+              <option value="health_staff">Health Staff</option>
+              <option value="super_admin">Super Admin</option>
+            </select>
+          </div>
+
+          {addError && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C] leading-relaxed"
+            >
+              {addError}
+            </div>
+          )}
         </div>
-      )}
+      </AccessibleModal>
 
       {/* Edit Name Modal */}
-      {editingMember && (
-        <div
-          className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
-          onClick={() => !savingName && setEditingMember(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-staff-name-title"
-            className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
-              <div>
-                <h4
-                  id="edit-staff-name-title"
-                  className="text-base font-semibold text-[#0F172A]"
-                >
-                  Edit Display Name
-                </h4>
-                <p className="text-xs font-mono text-[#64748B] mt-0.5">
-                  {editingMember.email}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={savingName}
-                onClick={() => setEditingMember(null)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F8FAFC] cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="edit-staff-name-input"
-                  className="block text-xs font-medium text-[#475569] mb-1.5"
-                >
-                  Full Name
-                </label>
-                <input
-                  id="edit-staff-name-input"
-                  type="text"
-                  value={editNameValue}
-                  onChange={(e) => setEditNameValue(e.target.value)}
-                  placeholder="Enter staff display name"
-                  className="w-full px-3.5 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
-                />
-              </div>
-
-              {editNameError && (
-                <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#DC2626]">
-                  {editNameError}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
-              <button
-                type="button"
-                disabled={savingName}
-                onClick={() => setEditingMember(null)}
-                className="px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={savingName}
-                onClick={() => void handleSaveName()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {savingName && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Save Name
-              </button>
-            </div>
+      <AccessibleModal
+        open={editingMember !== null}
+        onClose={() => setEditingMember(null)}
+        preventClose={savingName}
+        title="Edit Display Name"
+        description={editingMember?.email}
+        maxWidthClassName="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={savingName}
+              onClick={() => setEditingMember(null)}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingName}
+              onClick={() => void handleSaveName()}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {savingName && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              Save Name
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label
+              htmlFor="edit-staff-name-input"
+              className="block text-xs font-medium text-[#475569] mb-1.5"
+            >
+              Full Name
+            </label>
+            <input
+              id="edit-staff-name-input"
+              type="text"
+              autoComplete="name"
+              value={editNameValue}
+              onChange={(e) => setEditNameValue(e.target.value)}
+              placeholder="Enter staff display name"
+              className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+            />
           </div>
+
+          {editNameError && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]"
+            >
+              {editNameError}
+            </div>
+          )}
         </div>
-      )}
+      </AccessibleModal>
 
       {/* Reset Password Modal */}
-      {resetTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
-          onClick={() => !resettingPassword && setResetTarget(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reset-staff-password-title"
-            className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
-              <div>
-                <h4
-                  id="reset-staff-password-title"
-                  className="text-base font-semibold text-[#0F172A]"
-                >
-                  Reset Staff Password
-                </h4>
-                <p className="text-xs text-[#475569] mt-0.5">
-                  Set a new temporary password for{" "}
-                  <strong className="font-semibold text-[#0F172A]">
-                    {resetTarget.full_name}
-                  </strong>{" "}
-                  (<span className="font-mono">{resetTarget.email}</span>).
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={resettingPassword}
-                onClick={() => setResetTarget(null)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F8FAFC] cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="reset-staff-pw-input"
-                    className="block text-xs font-medium text-[#475569]"
-                  >
-                    New Temporary Password (min. 8 characters)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetPasswordValue(generateTempPassword());
-                      setShowResetPassword(true);
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#0F766E] hover:text-[#115E59] cursor-pointer"
-                  >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    Generate
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    id="reset-staff-pw-input"
-                    type={showResetPassword ? "text" : "password"}
-                    value={resetPasswordValue}
-                    onChange={(e) => setResetPasswordValue(e.target.value)}
-                    placeholder="Enter or generate password"
-                    className="w-full px-3.5 py-2.5 pr-10 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm font-mono text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowResetPassword((v) => !v)}
-                    aria-label={
-                      showResetPassword ? "Hide password" : "Show password"
-                    }
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] cursor-pointer"
-                  >
-                    {showResetPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {resetError && (
-                <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#DC2626] leading-relaxed">
-                  {resetError}
-                </div>
+      <AccessibleModal
+        open={resetTarget !== null}
+        onClose={() => setResetTarget(null)}
+        preventClose={resettingPassword}
+        title="Reset Staff Password"
+        description={
+          resetTarget
+            ? `Set a new temporary password for ${resetTarget.full_name} (${resetTarget.email}).`
+            : undefined
+        }
+        maxWidthClassName="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={resettingPassword}
+              onClick={() => setResetTarget(null)}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={resettingPassword}
+              onClick={() => void handleResetPassword()}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {resettingPassword && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
               )}
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
+              {resettingPassword ? "Updating..." : "Update Password"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="reset-staff-pw-input"
+                className="block text-xs font-medium text-[#475569]"
+              >
+                New Temporary Password (min. 8 characters)
+              </label>
               <button
                 type="button"
-                disabled={resettingPassword}
-                onClick={() => setResetTarget(null)}
-                className="px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
+                onClick={() => {
+                  setResetPasswordValue(generateTempPassword());
+                  setShowResetPassword(true);
+                }}
+                className="inline-flex items-center gap-1 min-h-[44px] px-2 -mr-2 text-xs font-medium text-[#0F766E] hover:text-[#115E59] cursor-pointer"
               >
-                Cancel
+                <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Generate
               </button>
+            </div>
+            <div className="relative">
+              <input
+                id="reset-staff-pw-input"
+                type={showResetPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={resetPasswordValue}
+                onChange={(e) => setResetPasswordValue(e.target.value)}
+                placeholder="Enter or generate password"
+                className="w-full min-h-[44px] px-3.5 py-2 pr-12 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm font-mono text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
               <button
                 type="button"
-                disabled={resettingPassword}
-                onClick={() => void handleResetPassword()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                onClick={() => setShowResetPassword((v) => !v)}
+                aria-label={
+                  showResetPassword ? "Hide password" : "Show password"
+                }
+                aria-pressed={showResetPassword}
+                className="absolute right-0 inset-y-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#64748B] hover:text-[#0F172A] cursor-pointer rounded-r-lg"
               >
-                {resettingPassword && (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                {showResetPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
                 )}
-                {resettingPassword ? "Updating..." : "Update Password"}
               </button>
             </div>
           </div>
+
+          {resetError && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C] leading-relaxed"
+            >
+              {resetError}
+            </div>
+          )}
         </div>
-      )}
+      </AccessibleModal>
 
       {/* Role / Status Confirmation Dialog */}
-      {pendingAction && (
-        <div
-          className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
-          onClick={() => savingId === null && setPendingAction(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confirm-staff-action-title"
-            className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="p-2 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] shrink-0">
-                  <AlertTriangle className="w-5 h-5 text-[#D97706]" />
-                </div>
-                <div>
-                  <h4
-                    id="confirm-staff-action-title"
-                    className="text-base font-semibold text-[#0F172A]"
-                  >
-                    {pendingAction.title}
-                  </h4>
-                  <p className="text-xs text-[#475569] mt-1 leading-relaxed">
-                    {pendingAction.description}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={savingId !== null}
-                onClick={() => setPendingAction(null)}
-                aria-label="Close confirmation"
-                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F8FAFC] cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E8F0]">
-              <button
-                type="button"
-                disabled={savingId !== null}
-                onClick={() => setPendingAction(null)}
-                className="px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={savingId !== null}
-                onClick={() => void executeChange()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {savingId && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm Change
-              </button>
-            </div>
+      <AccessibleModal
+        open={pendingAction !== null}
+        onClose={() => setPendingAction(null)}
+        preventClose={savingId !== null}
+        title={pendingAction?.title ?? ""}
+        description={pendingAction?.description}
+        maxWidthClassName="max-w-md"
+        headerLeading={
+          <div className="p-2 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] shrink-0">
+            <AlertTriangle className="w-5 h-5 text-[#B45309]" aria-hidden="true" />
           </div>
-        </div>
-      )}
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              autoFocus
+              disabled={savingId !== null}
+              onClick={() => setPendingAction(null)}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] text-xs font-medium hover:bg-[#F1F5F9] cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingId !== null}
+              onClick={() => void executeChange()}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {savingId && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              Confirm Change
+            </button>
+          </>
+        }
+      />
     </div>
   );
 }

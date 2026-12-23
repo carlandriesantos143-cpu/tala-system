@@ -3,6 +3,7 @@ import {
   useContext,
   useState,
   useCallback,
+  useEffect,
   type ReactNode,
 } from "react";
 import {
@@ -11,7 +12,7 @@ import {
   type ResidentTranslations,
 } from "../constants/i18n";
 
-const LANGUAGE_STORAGE_KEY = "tala_lang";
+export const LANGUAGE_STORAGE_KEY = "tala_lang";
 
 interface LanguageContextType {
   lang: Language;
@@ -22,8 +23,21 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | null>(null);
 
-function readInitialLanguage(): Language {
+export function languageToHtmlLang(lang: Language): "tl" | "en" {
+  return lang === "fil" ? "tl" : "en";
+}
+
+export function syncDocumentHtmlLang(lang: Language): "tl" | "en" {
+  const htmlLang = languageToHtmlLang(lang);
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.lang = htmlLang;
+  }
+  return htmlLang;
+}
+
+export function readInitialLanguage(): Language {
   try {
+    if (typeof localStorage === "undefined") return "en";
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
     if (saved === "fil" || saved === "en") return saved;
   } catch {
@@ -35,6 +49,12 @@ function readInitialLanguage(): Language {
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Language>(readInitialLanguage);
 
+  // Sync `<html lang>` on initial mount (including restored `fil` sessions)
+  // and on every subsequent language toggle (WCAG 3.1.1).
+  useEffect(() => {
+    syncDocumentHtmlLang(lang);
+  }, [lang]);
+
   const setLang = useCallback((next: Language) => {
     setLangState(next);
     try {
@@ -42,9 +62,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-    if (typeof document !== "undefined") {
-      document.documentElement.lang = next === "fil" ? "tl" : "en";
-    }
+    syncDocumentHtmlLang(next);
   }, []);
 
   const toggleLang = useCallback(() => {

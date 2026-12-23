@@ -1,6 +1,7 @@
-import { Plus, Edit2, Trash2, X, Users, Calendar, ArrowUp, ArrowDown } from "lucide-react";
+import { Plus, Edit2, Trash2, Users, Calendar, ArrowUp, ArrowDown } from "lucide-react";
 import type { AgeGroup, UserType } from "../types";
-import React, { useState } from "react";
+import { useState } from "react";
+import { AccessibleModal } from "@/app/components/ui/AccessibleModal";
 
 interface Props {
   ageGroups: AgeGroup[];
@@ -67,235 +68,351 @@ export function StepPatientContext({ ageGroups, userTypes, onChangeAgeGroups, on
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-gray-800 font-semibold" style={{ fontSize: "1.05rem" }}>Patient Context</h3>
-        <p className="text-gray-400 mt-1" style={{ fontSize: "0.8rem" }}>
+        <h3 className="text-[#0F172A] font-semibold text-base">Patient Context</h3>
+        <p className="text-[#64748B] mt-1 text-xs">
           Define the age groups and user types available during triage. These determine which protocols and questions are shown.
         </p>
       </div>
 
       {/* Age Groups */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E2E8F0]">
           <div className="flex items-center gap-2.5">
-            <Calendar className="w-4.5 h-4.5 text-emerald-600" />
-            <span className="text-gray-700 font-medium" style={{ fontSize: "0.9rem" }}>Age Groups</span>
-            <span className="text-gray-400 bg-gray-100 px-2 py-0.5 rounded-md" style={{ fontSize: "0.7rem" }}>{ageGroups.length}</span>
+            <Calendar className="w-4 h-4 text-[#0F766E]" aria-hidden="true" />
+            <span className="text-[#0F172A] font-medium text-sm">Age Groups</span>
+            <span className="text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] px-2 py-0.5 rounded-md text-xs font-mono">
+              {ageGroups.length}
+            </span>
           </div>
-          <button onClick={openAddAge} className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer" style={{ fontSize: "0.8rem" }}>
-            <Plus className="w-3.5 h-3.5" /> Add Group
+          <button
+            type="button"
+            onClick={openAddAge}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-xs font-medium"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Group
           </button>
         </div>
         <div className="divide-y divide-[#E2E8F0]">
           {ageGroups.map((g, idx) => (
-            <div key={g.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-[#F8FAFC] transition-colors">
-              <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => toggleAge(g.id)}
-                aria-label={g.enabled ? `Disable ${g.label}` : `Enable ${g.label}`}
-                title={g.enabled ? `Disable ${g.label}` : `Enable ${g.label}`}
-                className={`w-9 h-5 rounded-full transition-colors cursor-pointer relative ${g.enabled ? "bg-[#0F766E]" : "bg-gray-300"}`}
-              >
-                <div
-                  className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all ${g.enabled ? "left-4.5" : "left-0.5"}`}
-                />
-              </button>
-                <div>
-                  <span className={`block font-medium ${g.enabled ? "text-[#0F172A]" : "text-[#64748B]"}`} style={{ fontSize: "0.85rem" }}>{g.label}</span>
-                  <span className="text-[#64748B]" style={{ fontSize: "0.75rem" }}>{g.rangeDesc}</span>
+            <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-[#F8FAFC] transition-colors">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={g.enabled}
+                  onClick={() => toggleAge(g.id)}
+                  aria-label={`${g.enabled ? "Disable" : "Enable"} ${g.label}`}
+                  title={g.enabled ? `Disable ${g.label}` : `Enable ${g.label}`}
+                  className="min-h-[44px] min-w-[44px] -ml-1.5 inline-flex items-center justify-center rounded-lg cursor-pointer shrink-0"
+                >
+                  <span
+                    className={`w-9 h-5 rounded-full transition-colors relative block ${
+                      g.enabled ? "bg-[#0F766E]" : "bg-[#CBD5E1]"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all block ${
+                        g.enabled ? "left-4.5" : "left-0.5"
+                      }`}
+                    />
+                  </span>
+                </button>
+                <div className="min-w-0">
+                  <span className={`block font-medium text-sm ${g.enabled ? "text-[#0F172A]" : "text-[#64748B]"}`}>
+                    {g.label}
+                  </span>
+                  <span className="text-xs text-[#64748B]">{g.rangeDesc}</span>
                 </div>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   disabled={idx === 0}
                   onClick={() => moveAge(idx, -1)}
-                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label={`Move age group ${g.label} up`}
                   title="Move up"
                 >
-                  <ArrowUp className="w-3.5 h-3.5" />
+                  <ArrowUp className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   disabled={idx === ageGroups.length - 1}
                   onClick={() => moveAge(idx, 1)}
-                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label={`Move age group ${g.label} down`}
                   title="Move down"
                 >
-                  <ArrowDown className="w-3.5 h-3.5" />
+                  <ArrowDown className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => openEditAge(g)}
-                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer"
                   aria-label={`Edit age group ${g.label}`}
                   title={`Edit age group ${g.label}`}
                 >
-                  <Edit2 className="w-3.5 h-3.5" />
+                  <Edit2 className="w-4 h-4" aria-hidden="true" />
                 </button>
                 {deleteConfirm?.kind === "age" && deleteConfirm.id === g.id ? (
-                  <div className="flex items-center gap-1">
-                    <button onClick={() => deleteAge(g.id)} className="px-2 py-1 bg-red-500 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.65rem" }}>Delete</button>
-                    <button onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.65rem" }}>Cancel</button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => deleteAge(g.id)}
+                      className="min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer text-xs font-medium"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirm(null)}
+                      className="min-h-[44px] px-3 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setDeleteConfirm({ kind: "age", id: g.id })}
-                    className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                     aria-label={`Delete age group ${g.label}`}
                     title={`Delete age group ${g.label}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
             </div>
           ))}
-          {ageGroups.length === 0 && <div className="px-5 py-8 text-center text-gray-400" style={{ fontSize: "0.85rem" }}>No age groups defined</div>}
+          {ageGroups.length === 0 && (
+            <div className="px-5 py-8 text-center text-sm text-[#64748B]">No age groups defined</div>
+          )}
         </div>
       </div>
 
       {/* User Types */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E2E8F0]">
           <div className="flex items-center gap-2.5">
-            <Users className="w-4.5 h-4.5 text-emerald-600" />
-            <span className="text-gray-700 font-medium" style={{ fontSize: "0.9rem" }}>User Types</span>
-            <span className="text-gray-400 bg-gray-100 px-2 py-0.5 rounded-md" style={{ fontSize: "0.7rem" }}>{userTypes.length}</span>
+            <Users className="w-4 h-4 text-[#0F766E]" aria-hidden="true" />
+            <span className="text-[#0F172A] font-medium text-sm">User Types</span>
+            <span className="text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] px-2 py-0.5 rounded-md text-xs font-mono">
+              {userTypes.length}
+            </span>
           </div>
-          <button onClick={openAddUser} className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer" style={{ fontSize: "0.8rem" }}>
-            <Plus className="w-3.5 h-3.5" /> Add Type
+          <button
+            type="button"
+            onClick={openAddUser}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-xs font-medium"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Type
           </button>
         </div>
         <div className="divide-y divide-[#E2E8F0]">
           {userTypes.map((u, idx) => (
-            <div key={u.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-[#F8FAFC] transition-colors">
-              <div className="flex items-center gap-3">
+            <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-[#F8FAFC] transition-colors">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
-                type="button"
-                onClick={() => toggleUser(u.id)}
-                aria-label={u.enabled ? `Disable ${u.label}` : `Enable ${u.label}`}
-                title={u.enabled ? `Disable ${u.label}` : `Enable ${u.label}`}
-                className={`w-9 h-5 rounded-full transition-colors cursor-pointer relative ${u.enabled ? "bg-[#0F766E]" : "bg-gray-300"}`}
-              >
-                  <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all ${u.enabled ? "left-4.5" : "left-0.5"}`} />
+                  type="button"
+                  role="switch"
+                  aria-checked={u.enabled}
+                  onClick={() => toggleUser(u.id)}
+                  aria-label={`${u.enabled ? "Disable" : "Enable"} ${u.label}`}
+                  title={u.enabled ? `Disable ${u.label}` : `Enable ${u.label}`}
+                  className="min-h-[44px] min-w-[44px] -ml-1.5 inline-flex items-center justify-center rounded-lg cursor-pointer shrink-0"
+                >
+                  <span
+                    className={`w-9 h-5 rounded-full transition-colors relative block ${
+                      u.enabled ? "bg-[#0F766E]" : "bg-[#CBD5E1]"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all block ${
+                        u.enabled ? "left-4.5" : "left-0.5"
+                      }`}
+                    />
+                  </span>
                 </button>
-                <div>
-                  <span className={`block font-medium ${u.enabled ? "text-[#0F172A]" : "text-[#64748B]"}`} style={{ fontSize: "0.85rem" }}>{u.label}</span>
-                  <span className="text-[#64748B]" style={{ fontSize: "0.75rem" }}>{u.description}</span>
+                <div className="min-w-0">
+                  <span className={`block font-medium text-sm ${u.enabled ? "text-[#0F172A]" : "text-[#64748B]"}`}>
+                    {u.label}
+                  </span>
+                  <span className="text-xs text-[#64748B]">{u.description}</span>
                 </div>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   disabled={idx === 0}
                   onClick={() => moveUser(idx, -1)}
-                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label={`Move user type ${u.label} up`}
                   title="Move up"
                 >
-                  <ArrowUp className="w-3.5 h-3.5" />
+                  <ArrowUp className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   disabled={idx === userTypes.length - 1}
                   onClick={() => moveUser(idx, 1)}
-                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label={`Move user type ${u.label} down`}
                   title="Move down"
                 >
-                  <ArrowDown className="w-3.5 h-3.5" />
+                  <ArrowDown className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => openEditUser(u)}
-                  className="p-2 text-[#64748B] hover:text-[#0F766E] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#0F766E] hover:bg-[#F0FDFA] rounded-lg transition-colors cursor-pointer"
                   aria-label={`Edit user type ${u.label}`}
                   title={`Edit user type ${u.label}`}
                 >
-                  <Edit2 className="w-3.5 h-3.5" />
+                  <Edit2 className="w-4 h-4" aria-hidden="true" />
                 </button>
                 {deleteConfirm?.kind === "user" && deleteConfirm.id === u.id ? (
-                  <div className="flex items-center gap-1">
-                    <button onClick={() => deleteUser(u.id)} className="px-2 py-1 bg-red-500 text-white rounded-lg cursor-pointer" style={{ fontSize: "0.65rem" }}>Delete</button>
-                    <button onClick={() => setDeleteConfirm(null)} className="px-2 py-1 bg-gray-200 text-gray-600 rounded-lg cursor-pointer" style={{ fontSize: "0.65rem" }}>Cancel</button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => deleteUser(u.id)}
+                      className="min-h-[44px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer text-xs font-medium"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirm(null)}
+                      className="min-h-[44px] px-3 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg cursor-pointer text-xs font-medium"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setDeleteConfirm({ kind: "user", id: u.id })}
-                    className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
                     aria-label={`Delete user type ${u.label}`}
                     title={`Delete user type ${u.label}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
             </div>
           ))}
-          {userTypes.length === 0 && <div className="px-5 py-8 text-center text-gray-400" style={{ fontSize: "0.85rem" }}>No user types defined</div>}
+          {userTypes.length === 0 && (
+            <div className="px-5 py-8 text-center text-sm text-[#64748B]">No user types defined</div>
+          )}
         </div>
       </div>
 
-      {/* Modal */}
-      {modal && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setModal(null)}>
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-gray-800 font-semibold" style={{ fontSize: "0.95rem" }}>
-                {modal.kind === "age"
-                  ? modal.editing ? "Edit Age Group" : "Add Age Group"
-                  : modal.editing ? "Edit User Type" : "Add User Type"
-                }
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModal(null)}
-                className="p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
-                aria-label="Close modal"
-                title="Close modal"
+      {/* Add / Edit Patient Context Modal */}
+      <AccessibleModal
+        open={modal !== null}
+        onClose={() => setModal(null)}
+        title={
+          modal?.kind === "age"
+            ? modal.editing
+              ? "Edit Age Group"
+              : "Add Age Group"
+            : modal?.editing
+              ? "Edit User Type"
+              : "Add User Type"
+        }
+        maxWidthClassName="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModal(null)}
+              className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] rounded-lg hover:bg-[#F1F5F9] transition-colors cursor-pointer text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={modal?.kind === "age" ? saveAge : saveUser}
+              className="min-h-[44px] px-4 py-2 bg-[#0F766E] text-white rounded-lg hover:bg-[#115E59] transition-colors cursor-pointer text-sm font-medium"
+            >
+              {modal?.editing ? "Save Changes" : "Add"}
+            </button>
+          </>
+        }
+      >
+        {modal?.kind === "age" ? (
+          <div className="space-y-4">
+            <div>
+              <label
+                htmlFor="age-group-label"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
               >
-                <X className="w-5 h-5 text-gray-400" />
-              </button>
+                Group Name
+              </label>
+              <input
+                id="age-group-label"
+                type="text"
+                value={ageForm.label}
+                onChange={(e) => setAgeForm({ ...ageForm, label: e.target.value })}
+                placeholder="e.g. Infant"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
             </div>
-
-            {modal.kind === "age" ? (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Group Name</label>
-                  <input type="text" value={ageForm.label} onChange={(e) => setAgeForm({ ...ageForm, label: e.target.value })} placeholder="e.g. Infant" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-                </div>
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Age Range Description</label>
-                  <input type="text" value={ageForm.rangeDesc} onChange={(e) => setAgeForm({ ...ageForm, rangeDesc: e.target.value })} placeholder="e.g. 1 – 11 months" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>User Type Name</label>
-                  <input type="text" value={userForm.label} onChange={(e) => setUserForm({ ...userForm, label: e.target.value })} placeholder="e.g. Barangay Health Worker" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-                </div>
-                <div>
-                  <label className="block text-gray-600 mb-1.5" style={{ fontSize: "0.8rem" }}>Description</label>
-                  <input type="text" value={userForm.description} onChange={(e) => setUserForm({ ...userForm, description: e.target.value })} placeholder="Brief description of this user type" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" style={{ fontSize: "0.875rem" }} />
-                </div>
-              </div>
-            )}
-
-            <div className="flex justify-end gap-3 mt-6">
-              <button onClick={() => setModal(null)} className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer" style={{ fontSize: "0.85rem" }}>Cancel</button>
-              <button onClick={modal.kind === "age" ? saveAge : saveUser} className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer" style={{ fontSize: "0.85rem" }}>
-                {modal.editing ? "Save Changes" : "Add"}
-              </button>
+            <div>
+              <label
+                htmlFor="age-group-range"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Age Range Description
+              </label>
+              <input
+                id="age-group-range"
+                type="text"
+                value={ageForm.rangeDesc}
+                onChange={(e) => setAgeForm({ ...ageForm, rangeDesc: e.target.value })}
+                placeholder="e.g. 1 - 11 months"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
             </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <label
+                htmlFor="user-type-label"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                User Type Name
+              </label>
+              <input
+                id="user-type-label"
+                type="text"
+                value={userForm.label}
+                onChange={(e) => setUserForm({ ...userForm, label: e.target.value })}
+                placeholder="e.g. Community Health Worker"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="user-type-desc"
+                className="block text-xs font-medium text-[#475569] mb-1.5"
+              >
+                Description
+              </label>
+              <input
+                id="user-type-desc"
+                type="text"
+                value={userForm.description}
+                onChange={(e) => setUserForm({ ...userForm, description: e.target.value })}
+                placeholder="Brief description of this user type"
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E]"
+              />
+            </div>
+          </div>
+        )}
+      </AccessibleModal>
     </div>
   );
 }

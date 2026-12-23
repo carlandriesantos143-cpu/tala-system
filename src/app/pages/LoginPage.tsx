@@ -98,7 +98,7 @@ const handleSubmit = async (e: React.FormEvent) => {
             {activeError && (
               <div className="flex items-start gap-3 p-3.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg">
                 <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
-                <p className="text-[#DC2626] text-xs leading-relaxed">
+                <p className="text-[#B91C1C] text-xs leading-relaxed">
                   {activeError}
                 </p>
               </div>
@@ -107,14 +107,19 @@ const handleSubmit = async (e: React.FormEvent) => {
             {/* Email */}
             <div>
               <label
-                className="block text-gray-600 mb-2 font-medium"
-                style={{ fontSize: "0.8rem" }}
+                htmlFor="login-email"
+                className="block text-[#475569] mb-2 font-medium text-xs"
               >
                 Email Address
               </label>
               <div className="relative">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <Mail
+                  className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#64748B] pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
+                  id="login-email"
+                  name="email"
                   type="email"
                   value={email}
                   onChange={(e) => {
@@ -123,7 +128,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                     clearAuthNotice();
                   }}
                   placeholder="staff@tala-health.org"
-                  className="w-full pl-11 pr-4 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] transition-colors duration-150"
+                  className="w-full min-h-[44px] pl-11 pr-4 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] transition-colors duration-150"
                   autoComplete="email"
                 />
               </div>
@@ -132,14 +137,19 @@ const handleSubmit = async (e: React.FormEvent) => {
             {/* Password */}
             <div>
               <label
-                className="block text-gray-600 mb-2 font-medium"
-                style={{ fontSize: "0.8rem" }}
+                htmlFor="login-password"
+                className="block text-[#475569] mb-2 font-medium text-xs"
               >
                 Password
               </label>
               <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <Lock
+                  className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#64748B] pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
+                  id="login-password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => {
@@ -147,18 +157,20 @@ const handleSubmit = async (e: React.FormEvent) => {
                     setError("");
                   }}
                   placeholder="Enter your password"
-                  className="w-full pl-11 pr-12 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E] transition-colors duration-150"
+                  className="w-full min-h-[44px] pl-11 pr-12 py-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-sm text-[#0F172A] focus:border-[#0F766E] transition-colors duration-150"
                   autoComplete="current-password"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] rounded-lg cursor-pointer"
                 >
                   {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
                   ) : (
-                    <Eye className="w-4 h-4" />
+                    <Eye className="w-4 h-4" aria-hidden="true" />
                   )}
                 </button>
               </div>
@@ -231,7 +243,7 @@ const handleSubmit = async (e: React.FormEvent) => {
               Staff session stored locally on this device
             </span>
           </div>
-          <p className="text-[11px] font-mono text-[#64748B]">
+          <p className="text-xs font-sans text-[#64748B] leading-relaxed">
             Independent public health guide · Not affiliated with DOH or any LGU.
           </p>
         </div>
